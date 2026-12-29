@@ -1,0 +1,6 @@
+{
+  "name": "3D Forge & Pre-Slicer Studio",
+  "description": "Estudio profesional CAD multimodal con Three.js, operaciones booleanas CSG, pre-laminador en tiempo real y exportación binaria .STL para impresoras 3D.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
