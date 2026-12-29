@@ -99,6 +99,100 @@ function computeCornerRadius(
   return rx;
 }
 
+function sminPoly(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+function sdEllipsePad(
+  x: number,
+  z: number,
+  cx: number,
+  cz: number,
+  rx: number,
+  rz: number,
+  rotRad: number
+): number {
+  const dx = x - cx;
+  const dz = z - cz;
+  const c = Math.cos(rotRad);
+  const s = Math.sin(rotRad);
+  const lx = dx * c + dz * s;
+  const lz = -dx * s + dz * c;
+  const k0 = Math.hypot(lx / rx, lz / rz);
+  if (k0 < 1e-6) return -Math.min(rx, rz);
+  const k1 = Math.hypot(lx / (rx * rx), lz / (rz * rz));
+  return (k0 * (k0 - 1)) / Math.max(1e-6, k1);
+}
+
+function evaluatePawSdf(x: number, z: number): number {
+  // 4 rounded top toes (-Z) + 2 wide lower palm lobes (+Z) + central palm core
+  const toeInnerL = sdEllipsePad(x, z, -0.27, -0.62, 0.27, 0.36, -0.14);
+  const toeInnerR = sdEllipsePad(x, z, 0.27, -0.62, 0.27, 0.36, 0.14);
+  const toeOuterL = sdEllipsePad(x, z, -0.71, -0.26, 0.26, 0.33, -0.42);
+  const toeOuterR = sdEllipsePad(x, z, 0.71, -0.26, 0.26, 0.33, 0.42);
+
+  const palmL = sdEllipsePad(x, z, -0.35, 0.38, 0.44, 0.43, 0.22);
+  const palmR = sdEllipsePad(x, z, 0.35, 0.38, 0.44, 0.43, -0.22);
+  const palmCore = sdEllipsePad(x, z, 0.0, 0.08, 0.46, 0.38, 0);
+
+  let d = sminPoly(sminPoly(palmL, palmR, 0.14), palmCore, 0.22);
+  d = sminPoly(d, toeInnerL, 0.13);
+  d = sminPoly(d, toeInnerR, 0.13);
+  d = sminPoly(d, toeOuterL, 0.13);
+  d = sminPoly(d, toeOuterR, 0.13);
+  return d;
+}
+
+let cachedNormalizedPawPts: Array<{ x: number; z: number }> | null = null;
+
+/**
+ * Returns a cached 2048-point normalized [-1, 1] strictly star-shaped Cat Paw contour
+ * (CW from +Y, -Z = top toes, +Z = bottom palm) for instantaneous 60fps parametric updates.
+ */
+function getNormalizedPawPoints(denseN: number): Array<{ x: number; z: number }> {
+  if (cachedNormalizedPawPts && cachedNormalizedPawPts.length === denseN) {
+    return cachedNormalizedPawPts;
+  }
+  const raw: Array<{ x: number; z: number }> = new Array(denseN);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < denseN; i++) {
+    const theta = (i / denseN) * Math.PI * 2;
+    const dx = Math.sin(theta);
+    const dz = -Math.cos(theta);
+    let lo = 0.05;
+    let hi = 1.6;
+    for (let it = 0; it < 22; it++) {
+      const mid = 0.5 * (lo + hi);
+      if (evaluatePawSdf(dx * mid, dz * mid) < 0) lo = mid;
+      else hi = mid;
+    }
+    const r = 0.5 * (lo + hi);
+    const x = dx * r;
+    const z = dz * r;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+    raw[i] = { x, z };
+  }
+
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const invHalfW = 2 / Math.max(1e-5, maxX - minX);
+  const invHalfZ = 2 / Math.max(1e-5, maxZ - minZ);
+  const normalized = raw.map((p) => ({
+    x: (p.x - cx) * invHalfW,
+    z: (p.z - cz) * invHalfZ,
+  }));
+  cachedNormalizedPawPts = normalized;
+  return normalized;
+}
+
 function wrapAngle2Pi(angle: number): number {
   const twoPi = Math.PI * 2;
   return ((angle % twoPi) + twoPi) % twoPi;
@@ -153,6 +247,11 @@ function sampleShapePerimeter(
     for (let i = 0; i < DENSE_N; i++) {
       const pt = rawPts[i % rawPts.length];
       densePts.push({ x: (pt.x - cx) * sx, z: (pt.y - cz) * sz });
+    }
+  } else if (shape === 'paw') {
+    const unitPaw = getNormalizedPawPoints(DENSE_N);
+    for (let i = 0; i < DENSE_N; i++) {
+      densePts.push({ x: unitPaw[i].x * rx, z: unitPaw[i].z * rz });
     }
   } else {
     const r = computeCornerRadius(shape, rx, rz, minCornerRadiusMm, tightCorner);
@@ -864,7 +963,7 @@ function innerHalfSpanXAtZ(
   if (shape === 'circular') {
     return Math.sqrt(Math.max(0, innerHalfW * innerHalfW - az * az));
   }
-  if (shape === 'oval' || shape === 'heart') {
+  if (shape === 'oval' || shape === 'heart' || shape === 'paw') {
     const ratio = az / innerHalfL;
     return innerHalfW * Math.sqrt(Math.max(0, 1 - ratio * ratio));
   }
@@ -1501,9 +1600,13 @@ function computePolygonAreaAndCentroid(poly: ClippedPolyVertex[]): {
     const b = poly[(i + 1) % N];
     const ex = b.x - a.x;
     const ez = b.z - a.z;
-    const len = Math.hypot(ex, ez);
-    if (len < 1e-6) continue;
-    const dist = Math.abs((cx - a.x) * ez - (cz - a.z) * ex) / len;
+    const lenSq = ex * ex + ez * ez;
+    if (lenSq < 1e-12) continue;
+    // True point-to-segment distance (works identically on convex AND non-convex polygons!)
+    const t = Math.max(0, Math.min(1, ((cx - a.x) * ex + (cz - a.z) * ez) / lenSq));
+    const px = a.x + t * ex;
+    const pz = a.z + t * ez;
+    const dist = Math.hypot(cx - px, cz - pz);
     if (dist < minHalfSpan) minHalfSpan = dist;
   }
   if (!Number.isFinite(minHalfSpan)) minHalfSpan = 0;
@@ -1748,7 +1851,7 @@ function appendZeroCsgDividedInterior(
   }
 
   const distToOuterWall = (x: number, z: number): number => {
-    if (config.shape === 'heart') {
+    if (config.shape === 'heart' || config.shape === 'paw') {
       return pointToLoopDistance(x, z, basePoly);
     }
     return distanceToInnerBoundary(config.shape, innerHalfW, innerHalfL, innerCornerR, x, z);
@@ -1933,13 +2036,23 @@ function appendZeroCsgDividedInterior(
     registerCompartmentPolygon(centerPoly, true);
 
     // Outer radial sectors (k = 0 .. spokeCount - 1)
+    // On 'paw', 5 spokes align cleanly to the 5 concave paw valleys (4 toes + wide lower palm);
+    // 6 spokes also split the lower palm at the 180° bottom dimple.
     const L = basePoly.length;
     const tCyl = Math.sqrt(Math.max(1, rOuterCyl * rOuterCyl - halfDivT * halfDivT));
-    const sectorStep = (Math.PI * 2) / spokeCount;
+    const paw5Deg = [0, 50, 103.6, 256.4, 310];
+    const paw6Deg = [0, 50, 103.6, 180, 256.4, 310];
+    const spokeAnglesRad: number[] =
+      config.shape === 'paw' && spokeCount === 5
+        ? paw5Deg.map((d) => rotRad + (d * Math.PI) / 180)
+        : config.shape === 'paw' && spokeCount === 6
+        ? paw6Deg.map((d) => rotRad + (d * Math.PI) / 180)
+        : Array.from({ length: spokeCount }, (_, idx) => rotRad + (idx * Math.PI * 2) / spokeCount);
 
     for (let k = 0; k < spokeCount; k++) {
-      const theta0 = rotRad + k * sectorStep;
-      const theta1 = theta0 + sectorStep;
+      const theta0 = spokeAnglesRad[k];
+      const theta1 =
+        k + 1 < spokeCount ? spokeAnglesRad[k + 1] : spokeAnglesRad[0] + Math.PI * 2;
 
       // Spoke 0 ray & inward normal into sector
       const d0x = Math.sin(theta0);
@@ -2045,10 +2158,11 @@ function appendZeroCsgDividedInterior(
     const zDivCenters: number[] = [];
     for (let j = 1; j < divZ; j++) {
       let zPos = -innerHalfL + (innerL * j) / divZ;
-      // On heart shape, keep horizontal dividers safely below the top cleft so cells stay connected
-      if (config.shape === 'heart') {
+      // On heart/paw shapes, keep horizontal dividers safely below the top concave valleys so cells stay connected
+      if (config.shape === 'heart' || config.shape === 'paw') {
         const cleftHit = intersectOffsetRayWithLoop(0, 0, 0, -1, basePoly);
-        const minSafeZ = cleftHit ? -cleftHit.dist + 10 : -innerHalfL * 0.45;
+        const safetyMargin = config.shape === 'paw' ? 14 : 10;
+        const minSafeZ = cleftHit ? -cleftHit.dist + safetyMargin : -innerHalfL * 0.35;
         zPos = Math.max(minSafeZ, zPos);
       }
       zDivCenters.push(zPos);

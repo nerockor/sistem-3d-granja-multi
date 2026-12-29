@@ -89,7 +89,7 @@ export interface PromptPreset {
 
 export type StudioMode = 'cad' | 'topo' | 'tray';
 
-export type TrayShape = 'circular' | 'oval' | 'capsule' | 'rectangular' | 'heart';
+export type TrayShape = 'circular' | 'oval' | 'capsule' | 'rectangular' | 'heart' | 'paw';
 
 export type TrayDivisionStyle = 'grid' | 'radial';
 

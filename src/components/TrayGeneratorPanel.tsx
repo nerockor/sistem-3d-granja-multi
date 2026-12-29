@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutGrid,
   PanelTop,
+  PawPrint,
   Puzzle,
   RectangleHorizontal,
   ShieldAlert,
@@ -116,6 +117,7 @@ const SHAPE_OPTIONS: Array<{ id: TrayShape; label: string; icon: React.ReactNode
   { id: 'capsule', label: 'Cápsula', icon: <RectangleHorizontal className="w-3.5 h-3.5 rounded-full shrink-0" /> },
   { id: 'rectangular', label: 'Rectangular', icon: <RectangleHorizontal className="w-3.5 h-3.5 shrink-0" /> },
   { id: 'heart', label: 'Corazón', icon: <Heart className="w-3.5 h-3.5 shrink-0" /> },
+  { id: 'paw', label: 'Pata de Gato', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
 ];
 
 const PATTERN_OPTIONS: Array<{
@@ -398,6 +400,31 @@ const TRAY_PRESETS: Array<{ label: string; patch: Partial<TrayConfig> }> = [
       modularStandEnabled: false,
     },
   },
+  {
+    label: 'Pata de Gato Radial',
+    patch: {
+      shape: 'paw',
+      widthMm: 170,
+      lengthMm: 156,
+      heightMm: 50,
+      wallThicknessMm: 5.0,
+      bottomThicknessMm: 4.5,
+      rimProfile: 'rounded',
+      rimRoundness: 0.95,
+      pattern: 'pillars',
+      patternDepthMm: 2.6,
+      patternDensity: 36,
+      pillarTiltDeg: 22,
+      interior: 'straight',
+      divisionStyle: 'radial',
+      centerCircleDiameterMm: 56,
+      radialSpokeCount: 5,
+      radialRotationDeg: 0,
+      dividerThicknessMm: 2.4,
+      variableHeightEnabled: false,
+      modularStandEnabled: false,
+    },
+  },
 ];
 
 export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
@@ -427,7 +454,7 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
       const nextShape = value as TrayShape;
       const nextPattern: TrayPattern =
         nextShape !== 'rectangular' && config.pattern === 'text'
-          ? nextShape === 'heart'
+          ? nextShape === 'heart' || nextShape === 'paw'
             ? 'pillars'
             : 'pleated'
           : config.pattern;
@@ -544,8 +571,6 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
                 type="button"
                 onClick={() => update('shape', opt.id)}
                 className={`inline-flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-medium text-left leading-tight transition-colors cursor-pointer ${
-                  opt.id === 'heart' ? 'col-span-2' : ''
-                } ${
                   active
                     ? 'bg-[#1D2432] border-amber-500/70 text-amber-400'
                     : 'bg-[#0E1117] border-[#242B38] text-slate-300 hover:border-slate-500 hover:text-white'
@@ -553,11 +578,6 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
               >
                 {opt.icon}
                 <span>{opt.label}</span>
-                {opt.id === 'heart' && (
-                  <span className="ml-auto text-[10px] font-normal text-slate-400">
-                    Orgánica · ideal con centro circular
-                  </span>
-                )}
               </button>
             );
           })}

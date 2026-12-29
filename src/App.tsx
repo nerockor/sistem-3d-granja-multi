@@ -44,6 +44,7 @@ const TRAY_SHAPE_LABELS: Record<TrayConfig['shape'], string> = {
   capsule: 'Cápsula',
   rectangular: 'Rectangular',
   heart: 'Corazón',
+  paw: 'Pata de Gato',
 };
 
 const TRAY_PATTERN_LABELS: Record<TrayConfig['pattern'], string> = {
