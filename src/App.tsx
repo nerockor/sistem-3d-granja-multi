@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Code2, Columns2, Cpu, Download, History, Mountain } from 'lucide-react';
+import { Code2, Columns2, Cpu, Download, History, LogOut, Mountain } from 'lucide-react';
 import {
   AIModelId,
   ClonePlacement,
@@ -36,6 +36,7 @@ import { TrayGeneratorPanel } from './components/TrayGeneratorPanel';
 import { Viewport3D } from './components/Viewport3D';
 import { RightPreSlicerPanel } from './components/RightPreSlicerPanel';
 import { CodeHistoryDrawer } from './components/CodeHistoryDrawer';
+import { LoginScreen } from './components/LoginScreen';
 
 const TRAY_SHAPE_LABELS: Record<TrayConfig['shape'], string> = {
   circular: 'Circular',
@@ -82,7 +83,12 @@ function fileToDataUrl(file: File): Promise<{ base64: string; mimeType: string; 
   });
 }
 
-export default function App() {
+interface StudioWorkspaceProps {
+  currentUser: string;
+  onLogout: () => void;
+}
+
+function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
   const initialPreset = PROMPT_PRESETS[0];
 
   const [studioMode, setStudioMode] = useState<StudioMode>('cad');
@@ -818,8 +824,8 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Single Primary Action + Logout */}
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={handleExportSTL}
@@ -828,6 +834,15 @@ export default function App() {
           >
             <Download className="w-3.5 h-3.5" />
             Exportar .STL
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            title={`Cerrar sesión (${currentUser})`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#262D3B] bg-[#0E1117] hover:border-slate-500 text-slate-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Salir</span>
           </button>
         </div>
       </header>
@@ -1005,4 +1020,59 @@ export default function App() {
       />
     </div>
   );
+}
+
+export default function App() {
+  const [authStatus, setAuthStatus] = useState<'checking' | 'unauthenticated' | 'authenticated'>(
+    'checking'
+  );
+  const [currentUser, setCurrentUser] = useState<string>('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.authenticated && data?.user) {
+          setCurrentUser(String(data.user));
+          setAuthStatus('authenticated');
+        } else {
+          setAuthStatus('unauthenticated');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAuthStatus('unauthenticated');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {
+      // Clear client state even if offline
+    }
+    setCurrentUser('');
+    setAuthStatus('unauthenticated');
+  }, []);
+
+  if (authStatus === 'checking') {
+    return <div className="min-h-screen w-full bg-black" />;
+  }
+
+  if (authStatus !== 'authenticated') {
+    return (
+      <LoginScreen
+        onSuccess={(user) => {
+          setCurrentUser(user);
+          setAuthStatus('authenticated');
+        }}
+      />
+    );
+  }
+
+  return <StudioWorkspace currentUser={currentUser} onLogout={handleLogout} />;
 }

@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,95 @@ const ROOT_DIR = path.basename(__dirname) === 'dist' ? path.resolve(__dirname, '
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD =
   process.env.NODE_ENV === 'production' || path.basename(__filename) === 'server.mjs';
+
+const AUTH_USER = (process.env.PANEL_USER || 'anita').trim();
+const AUTH_PASS = process.env.PANEL_PASSWORD || 'chichu';
+const SESSION_COOKIE_NAME = 'forge_session';
+const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
+const AUTH_SECRET =
+  process.env.AUTH_SECRET ||
+  crypto.createHash('sha256').update(`${AUTH_USER}:${AUTH_PASS}:3d-forge-panel-v1`).digest('hex');
+
+function sha256Buf(value: string): Buffer {
+  return crypto.createHash('sha256').update(value, 'utf8').digest();
+}
+
+function safeEqual(a: string, b: string): boolean {
+  return crypto.timingSafeEqual(sha256Buf(a), sha256Buf(b));
+}
+
+function signSessionToken(user: string): string {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
+  const payload = Buffer.from(JSON.stringify({ u: user, exp }), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token: string | undefined): string | null {
+  if (!token) return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  if (!safeEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      u?: string;
+      exp?: number;
+    };
+    if (!parsed.u || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!safeEqual(parsed.u, AUTH_USER)) return null;
+    return parsed.u;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie;
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function getAuthenticatedUser(req: Request): string | null {
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+}
+
+function buildSessionCookie(req: Request, value: string, maxAgeSec: number): string {
+  const isHttps =
+    req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  if (!getAuthenticatedUser(req)) {
+    res.status(401).json({ error: 'Sesión no autorizada. Inicia sesión para continuar.' });
+    return;
+  }
+  next();
+}
 
 const ALLOWED_MODELS = new Set([
   'gemini-4-argon',
@@ -178,7 +268,40 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/geo/countries', (_req: Request, res: Response) => {
+  app.get('/api/auth/me', (req: Request, res: Response) => {
+    const user = getAuthenticatedUser(req);
+    res.json({ authenticated: Boolean(user), user });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const body = (req.body || {}) as { username?: unknown; password?: unknown };
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!username || !password) {
+      res.status(400).json({ error: 'Ingresa usuario y contraseña.' });
+      return;
+    }
+
+    const userMatches = safeEqual(username.toLowerCase(), AUTH_USER.toLowerCase());
+    const passMatches = safeEqual(password, AUTH_PASS);
+
+    if (!userMatches || !passMatches) {
+      res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+      return;
+    }
+
+    const token = signSessionToken(AUTH_USER);
+    res.setHeader('Set-Cookie', buildSessionCookie(req, token, SESSION_TTL_SEC));
+    res.json({ ok: true, user: AUTH_USER });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    res.setHeader('Set-Cookie', buildSessionCookie(req, '', 0));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/geo/countries', requireAuth, (_req: Request, res: Response) => {
     try {
       const list = getCountriesData().map(({ id, name, bbox }) => ({ id, name, bbox }));
       res.json({ countries: list });
@@ -189,7 +312,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/geo/country/:id', async (req: Request, res: Response) => {
+  app.get('/api/geo/country/:id', requireAuth, async (req: Request, res: Response) => {
     try {
       const targetId = decodeURIComponent(String(req.params.id || ''));
       const list = getCountriesData();
@@ -225,7 +348,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/dem-tile/:z/:x/:y.png', async (req: Request, res: Response) => {
+  app.get('/api/dem-tile/:z/:x/:y.png', requireAuth, async (req: Request, res: Response) => {
     const z = parseInt(String(req.params.z), 10);
     const x = parseInt(String(req.params.x), 10);
     const y = parseInt(String(req.params.y), 10);
@@ -278,7 +401,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/generate-part', async (req: Request, res: Response) => {
+  app.post('/api/generate-part', requireAuth, async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as GeneratePartBody;
       const promptText = typeof body.prompt === 'string' ? body.prompt.trim() : '';
