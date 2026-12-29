@@ -24,6 +24,8 @@ import {
   TrayLidPlacement,
   TrayLidStyle,
   TrayPattern,
+  TrayQuiltAccent,
+  TrayQuiltStyle,
   TrayRimCurveStyle,
   TrayRimProfile,
   TrayShape,
@@ -125,6 +127,7 @@ const PATTERN_OPTIONS: Array<{
   { id: 'pleated', label: 'Líneas Verticales Finas', desc: 'Plisado delicado 0.8–1.5 mm', defaultDepthMm: 1.1 },
   { id: 'pillars', label: 'Cilindros Cerámicos', desc: 'Columnas completas + curva S', defaultDepthMm: 3.0 },
   { id: 'melt', label: 'Efecto Derretido', desc: 'Charco orgánico base (0% sop.)', defaultDepthMm: 13.0 },
+  { id: 'quilted', label: 'Acolchado / Capitoné', desc: 'Romboidal o almohadón + moño', defaultDepthMm: 2.2 },
   { id: 'text', label: 'Letras en Relieve 3D', desc: 'Texto personalizable (4 lados)', defaultDepthMm: 2.8 },
   { id: 'knit', label: 'Punto de Tejido', desc: 'Espiga suave entrelazada', defaultDepthMm: 1.8 },
   { id: 'waves', label: 'Olas de Mar', desc: 'Ondas fluidas en fase Z', defaultDepthMm: 1.8 },
@@ -346,6 +349,55 @@ const TRAY_PRESETS: Array<{ label: string; patch: Partial<TrayConfig> }> = [
       lidSlotWidthMm: 22,
     },
   },
+  {
+    label: 'Capitoné Rombo + Moño',
+    patch: {
+      shape: 'capsule',
+      widthMm: 185,
+      lengthMm: 95,
+      heightMm: 26,
+      wallThicknessMm: 4.5,
+      bottomThicknessMm: 4.0,
+      rimProfile: 'rounded',
+      rimRoundness: 0.9,
+      pattern: 'quilted',
+      quiltStyle: 'diamond',
+      quiltAccent: 'front-bow',
+      patternDepthMm: 1.6,
+      patternDensity: 18,
+      interior: 'concave',
+      divisionStyle: 'grid',
+      divisionsX: 1,
+      divisionsZ: 1,
+      variableHeightEnabled: false,
+      modularStandEnabled: false,
+    },
+  },
+  {
+    label: 'Almohadón + Moños',
+    patch: {
+      shape: 'rectangular',
+      widthMm: 165,
+      lengthMm: 112,
+      heightMm: 72,
+      wallThicknessMm: 4.5,
+      bottomThicknessMm: 4.5,
+      rimProfile: 'rounded',
+      rimRoundness: 0.9,
+      pattern: 'quilted',
+      quiltStyle: 'tufted',
+      quiltAccent: 'grid-bows',
+      patternDepthMm: 2.4,
+      patternDensity: 16,
+      interior: 'straight',
+      divisionStyle: 'grid',
+      divisionsX: 3,
+      divisionsZ: 2,
+      dividerThicknessMm: 3.2,
+      variableHeightEnabled: false,
+      modularStandEnabled: false,
+    },
+  },
 ];
 
 export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
@@ -407,6 +459,19 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
           ...config,
           pattern: 'melt',
           patternDensity: nextLobes,
+        });
+        return;
+      }
+      if (nextPattern === 'quilted') {
+        const nextCells =
+          config.patternDensity >= 10 && config.patternDensity <= 32
+            ? config.patternDensity
+            : 18;
+        onChangeConfig({
+          ...config,
+          pattern: 'quilted',
+          patternDensity: nextCells,
+          patternDepthMm: Math.max(1.2, Math.min(2.8, config.patternDepthMm < 1.2 ? 2.0 : config.patternDepthMm)),
         });
         return;
       }
@@ -1191,6 +1256,123 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
                   step={10}
                   value={config.meltSeedDeg}
                   onChange={(e) => update('meltSeedDeg', parseInt(e.target.value, 10))}
+                  className="w-full cad-slider"
+                />
+              </div>
+            </div>
+          </div>
+        ) : config.pattern === 'quilted' ? (
+          <div className="p-3 rounded-lg bg-[#0E1117] border border-amber-500/35 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-amber-400">
+                Acolchado / Capitoné FDM
+              </span>
+              <span className="text-[10px] font-mono text-emerald-400">
+                0% soportes
+              </span>
+            </div>
+
+            {/* Sub-estilo: Romboidal vs Almohadón */}
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  {
+                    id: 'diamond',
+                    label: 'Romboidal (Diamond)',
+                    desc: 'Diagonales 45° + rombos',
+                  },
+                  {
+                    id: 'tufted',
+                    label: 'Almohadón (Tufted)',
+                    desc: 'Grilla mullida + vértices',
+                  },
+                ] as Array<{ id: TrayQuiltStyle; label: string; desc: string }>
+              ).map((opt) => {
+                const active = config.quiltStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => update('quiltStyle', opt.id)}
+                    className={`px-2 py-1.5 rounded border text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#1D2432] border-amber-500/70 text-amber-400'
+                        : 'bg-[#141923] border-[#242B38] text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <div className="text-[10px] font-semibold leading-tight">{opt.label}</div>
+                    <div className="text-[9px] text-slate-400 truncate mt-0.5">{opt.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Adorno opcional: Sin adorno / Botones / Moño frontal / Moños en nodos */}
+            <div className="space-y-1">
+              <span className="block text-[10px] font-medium text-slate-400">
+                Botón / Moño (lazo 3D opcional)
+              </span>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { id: 'none', label: 'Sin adorno' },
+                    { id: 'buttons', label: 'Botones / Perlas' },
+                    { id: 'front-bow', label: 'Moño frontal (+448 tris)' },
+                    { id: 'grid-bows', label: 'Moños en nodos (damero)' },
+                  ] as Array<{ id: TrayQuiltAccent; label: string }>
+                ).map((opt) => {
+                  const active = config.quiltAccent === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => update('quiltAccent', opt.id)}
+                      className={`py-1.5 px-1.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1D2432] border-amber-500/70 text-amber-400 font-semibold'
+                          : 'bg-[#141923] border-[#242B38] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Relieve acolchado</span>
+                  <span className="font-mono text-amber-400 tabular-nums">
+                    {config.patternDepthMm.toFixed(1)} mm
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.8}
+                  max={3.5}
+                  step={0.1}
+                  value={config.patternDepthMm}
+                  onChange={(e) => update('patternDepthMm', parseFloat(e.target.value))}
+                  className="w-full cad-slider"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Celdas / Romboides</span>
+                  <span className="font-mono text-slate-200 tabular-nums">
+                    {Math.max(10, Math.min(34, config.patternDensity))}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={34}
+                  step={2}
+                  value={Math.max(10, Math.min(34, config.patternDensity))}
+                  onChange={(e) => update('patternDensity', parseInt(e.target.value, 10))}
                   className="w-full cad-slider"
                 />
               </div>

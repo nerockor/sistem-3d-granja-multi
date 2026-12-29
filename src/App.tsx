@@ -50,6 +50,7 @@ const TRAY_PATTERN_LABELS: Record<TrayConfig['pattern'], string> = {
   pleated: 'Plisado Fino',
   pillars: 'Cilindros Cerámicos',
   melt: 'Efecto Derretido',
+  quilted: 'Acolchado / Capitoné',
   text: 'Letras 3D',
   knit: 'Punto de Tejido',
   waves: 'Olas de Mar',
@@ -178,6 +179,8 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
     meltSpreadMm: 13,
     meltHeightRatio: 0.8,
     meltSeedDeg: 18,
+    quiltStyle: 'diamond',
+    quiltAccent: 'front-bow',
     textSides: {
       front: { enabled: true, text: 'SOPHIA' },
       back: { enabled: false, text: '' },

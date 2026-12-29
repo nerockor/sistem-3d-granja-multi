@@ -97,12 +97,17 @@ export type TrayPattern =
   | 'pleated'
   | 'pillars'
   | 'melt'
+  | 'quilted'
   | 'text'
   | 'knit'
   | 'waves'
   | 'bubbles'
   | 'pearls'
   | 'cloud';
+
+export type TrayQuiltStyle = 'diamond' | 'tufted';
+
+export type TrayQuiltAccent = 'none' | 'buttons' | 'front-bow' | 'grid-bows';
 
 export type TrayTextBevelStyle = 'rounded' | 'chamfer' | 'flat';
 
@@ -161,6 +166,8 @@ export interface TrayConfig {
   meltSpreadMm: number; // 4 .. 20 mm organic puddle flare at print bed for 'melt'
   meltHeightRatio: number; // 0.35 .. 0.95 height fraction reached by liquid wall folds
   meltSeedDeg: number; // 0 .. 360 deg phase shift for irregular melted lobes
+  quiltStyle: TrayQuiltStyle; // 'diamond' (45° romboidal) | 'tufted' (almohadón ortogonal)
+  quiltAccent: TrayQuiltAccent; // 'none' | 'buttons' | 'front-bow' | 'grid-bows'
   textSides: Record<TrayTextSideId, TrayTextSideConfig>;
   textDepthMm: number;
   textBevelStyle: TrayTextBevelStyle;

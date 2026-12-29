@@ -14,6 +14,7 @@ import {
   computeAutoSizedDimensionsForText,
 } from './trayTextBuilder';
 import { buildParametricLidGeometry } from './trayLidBuilder';
+import { buildQuiltBowGeometries } from './trayQuiltBowBuilder';
 
 interface PerimeterPoint {
   x: number;
@@ -373,6 +374,18 @@ function resolvePatternMeshResolution(
     return { U, V, cols: lobeCount, vReps: 1 };
   }
 
+  if (pattern === 'quilted') {
+    const cols = Math.max(10, Math.min(34, Math.round(density)));
+    const pitchMm = estimatedPerimeterMm / cols;
+    const bottomSeat = Math.min(2.0, maxRimHeightMm * 0.08);
+    const topCollar = Math.min(2.6, Math.max(1.4, maxRimHeightMm * 0.1));
+    const activeH = Math.max(8, maxRimHeightMm - bottomSeat - topCollar);
+    const rows = Math.max(1, Math.min(6, Math.round(activeH / Math.max(8, pitchMm * 0.92))));
+    const U = Math.max(180, Math.min(360, cols * 12));
+    const V = Math.max(32, Math.min(64, rows * 12 + 6));
+    return { U, V, cols, vReps: rows };
+  }
+
   if (pattern === 'knit') {
     const cols = Math.max(14, baseCols);
     const pitchMm = estimatedPerimeterMm / cols;
@@ -638,6 +651,84 @@ function evaluateMeltOffsetMm(
   const lipSubtract = yMm < beadH ? leadInMm * Math.pow(1 - yMm / beadH, 1.4) : 0;
 
   return Math.max(0, rawOffset - lipSubtract);
+}
+
+/**
+ * Evaluates the FDM-optimized Quilted / Capitoné exterior relief:
+ * - 'diamond': two 45° crossing diagonal seam families with plump convex diamond pillows
+ *              and optional pearl buttons at the diagonal intersections
+ * - 'tufted':  orthogonal grid of plump upholstered cushion pillows with deep pinched vertices
+ *              and optional recessed tuft buttons
+ */
+function evaluateQuiltedOffsetMm(
+  s: number,
+  yMm: number,
+  baseOuterWallH: number,
+  localRimHeightMm: number,
+  cols: number,
+  rows: number,
+  depthMm: number,
+  quiltStyle: 'diamond' | 'tufted',
+  quiltAccent: 'none' | 'buttons' | 'front-bow' | 'grid-bows'
+): number {
+  const bottomSeat = Math.min(2.0, baseOuterWallH * 0.08);
+  const topCollar = Math.min(2.6, Math.max(1.4, baseOuterWallH * 0.1));
+  const activeH = Math.max(8, baseOuterWallH - bottomSeat - topCollar);
+
+  const env =
+    smoothstep(0.0, Math.max(0.8, bottomSeat), yMm) *
+    smoothstep(localRimHeightMm, Math.max(bottomSeat + 1, localRimHeightMm - topCollar), yMm);
+  if (env <= 1e-4) return 0;
+
+  const vNorm = Math.max(0, Math.min(1, (yMm - bottomSeat) / activeH));
+  const uPhase = s * cols;
+  const vPhase = vNorm * Math.max(1, rows);
+
+  if (quiltStyle === 'diamond') {
+    const d1 = uPhase + vPhase;
+    const d2 = uPhase - vPhase;
+    const s1 = Math.abs(Math.sin(Math.PI * d1));
+    const s2 = Math.abs(Math.sin(Math.PI * d2));
+    // Broad plush diamond dome with crisp 45° V-grooves at borders
+    let val = Math.pow(s1 * s2, 0.36);
+
+    // Subtle pearl buttons at diagonal seam crossings (matching classic diamond capitoné)
+    if (quiltAccent === 'buttons' || quiltAccent === 'front-bow') {
+      const f1 = ((d1 % 1) + 1) % 1;
+      const e1 = Math.min(f1, 1 - f1);
+      const f2 = ((d2 % 1) + 1) % 1;
+      const e2 = Math.min(f2, 1 - f2);
+      const nodeDist = Math.hypot(e1, e2);
+      const btnR = 0.16;
+      if (nodeDist < btnR) {
+        const btn = Math.pow(0.5 + 0.5 * Math.cos((Math.PI * nodeDist) / btnR), 0.65) * 0.78;
+        if (btn > val) val = btn;
+      }
+    }
+    return val * depthMm * env;
+  }
+
+  // 'tufted': orthogonal upholstered cushion pillows with deep vertex depressions
+  const su = Math.abs(Math.sin(Math.PI * uPhase));
+  const sv = Math.abs(Math.sin(Math.PI * vPhase));
+  const cushion = Math.pow(su, 0.42) * Math.pow(sv, 0.42);
+
+  const fu = ((uPhase % 1) + 1) % 1;
+  const eu = Math.min(fu, 1 - fu);
+  const fv = ((vPhase % 1) + 1) % 1;
+  const ev = Math.min(fv, 1 - fv);
+  const vDist = Math.hypot(eu, ev);
+  const pinch = smoothstep(0.0, 0.24, vDist);
+  let val = cushion * (0.68 + 0.32 * pinch);
+
+  if (quiltAccent === 'buttons') {
+    const btnR = 0.15;
+    if (vDist < btnR) {
+      const btn = Math.pow(0.5 + 0.5 * Math.cos((Math.PI * vDist) / btnR), 0.6) * 0.72;
+      if (btn > val) val = btn;
+    }
+  }
+  return val * depthMm * env;
 }
 
 function evaluateOuterPatternOffset(
@@ -1111,6 +1202,8 @@ function resolveFdmSafeTrayParams(
     maxPrintableRelief = Math.min(4.5, Math.max(1.2, Number((pitchMm * 0.54).toFixed(2))));
   } else if (config.pattern === 'bubbles' || config.pattern === 'pearls') {
     maxPrintableRelief = Math.min(3.5, Math.max(0.8, Number((pitchMm * 0.38).toFixed(2))));
+  } else if (config.pattern === 'quilted') {
+    maxPrintableRelief = Math.min(3.5, Math.max(0.9, Number((pitchMm * 0.36).toFixed(2))));
   } else if (config.pattern === 'knit' || config.pattern === 'waves') {
     maxPrintableRelief = Math.min(3.5, Math.max(0.9, Number((pitchMm * 0.45).toFixed(2))));
   }
@@ -2370,6 +2463,12 @@ function buildWatertightTrayAndCavity(
   compartmentCount: number;
   topPerimeter: PerimeterPoint[];
   hasDividers: boolean;
+  sampleAtS: (sNorm: number) => PerimeterPoint;
+  totalPerimeterMm: number;
+  cols: number;
+  vReps: number;
+  baseOuterWallH: number;
+  rimHeights: Float64Array;
 } {
   const isTextPattern = rawConfig.pattern === 'text';
   const approxWallT = Math.max(2.4, Math.min(12, rawConfig.wallThicknessMm));
@@ -2472,6 +2571,7 @@ function buildWatertightTrayAndCavity(
 
   const isPillars = config.pattern === 'pillars';
   const isMelt = config.pattern === 'melt';
+  const isQuilted = config.pattern === 'quilted';
   // For advected S-curve pillars, sample a dense 1024-pt table so curved corners stay silky smooth
   const {
     points: perimeter,
@@ -2585,6 +2685,23 @@ function buildWatertightTrayAndCavity(
           meltHeightRatio,
           meltSeedRad,
           meltSafeCaps[u]
+        );
+        colX.push(p.x + p.nx * radialOffsetMm);
+        colZ.push(p.z + p.nz * radialOffsetMm);
+        colY.push(yVal);
+      } else if (isQuilted) {
+        const p = topPerimeter[u];
+        const yVal = v * outerWallTopH;
+        const radialOffsetMm = evaluateQuiltedOffsetMm(
+          p.s,
+          yVal,
+          baseOuterWallH,
+          outerWallTopH,
+          cols,
+          vReps,
+          effPatternDepth,
+          config.quiltStyle || 'diamond',
+          config.quiltAccent || 'none'
         );
         colX.push(p.x + p.nx * radialOffsetMm);
         colZ.push(p.z + p.nz * radialOffsetMm);
@@ -2855,6 +2972,12 @@ function buildWatertightTrayAndCavity(
     compartmentCount,
     topPerimeter,
     hasDividers,
+    sampleAtS,
+    totalPerimeterMm,
+    cols,
+    vReps,
+    baseOuterWallH,
+    rimHeights,
   };
 }
 
@@ -3590,9 +3713,15 @@ export function buildParametricTray(
     compartmentCount,
     topPerimeter,
     hasDividers,
+    sampleAtS,
+    totalPerimeterMm,
+    cols,
+    vReps,
+    baseOuterWallH,
+    rimHeights,
   } = buildWatertightTrayAndCavity(config, nozzleDiameterMm, maxBedSizeMm);
 
-  const { wallT, baseHeight, cavityDepth, rimDropOut, rimDropIn } = fdm;
+  const { wallT, baseHeight, cavityDepth, rimDropOut, rimDropIn, effPatternDepth } = fdm;
 
   let rawTrayGeo: THREE.BufferGeometry = trayGeo;
   const dovetailSpec = effConfig.modularStandEnabled
@@ -3641,6 +3770,36 @@ export function buildParametricTray(
       finalTrayGeo.dispose();
       for (const c of creasedLetters) c.dispose();
       finalTrayGeo = mergedWithText;
+    }
+  }
+
+  // Solid manifold embedded 3D bows for 'quilted' pattern (0 CSG, 0 open edges, AMS/CFS ready)
+  if (
+    effConfig.pattern === 'quilted' &&
+    (effConfig.quiltAccent === 'front-bow' || effConfig.quiltAccent === 'grid-bows')
+  ) {
+    const bowBuilt = buildQuiltBowGeometries({
+      config: effConfig,
+      perimeter: topPerimeter,
+      sampleAtS,
+      totalPerimeterMm,
+      cols,
+      vReps,
+      effPatternDepth,
+      baseOuterWallH,
+      rimHeights,
+      rimDropOut,
+    });
+    if (bowBuilt.warnings.length > 0) {
+      fdm.fdmReport.warnings.push(...bowBuilt.warnings);
+    }
+    if (bowBuilt.geometry) {
+      const creasedBows = buildIndexedCreasedGeometry(bowBuilt.geometry, 42);
+      bowBuilt.geometry.dispose();
+      const mergedWithBows = mergeCleanGeometries([finalTrayGeo, creasedBows]);
+      finalTrayGeo.dispose();
+      creasedBows.dispose();
+      finalTrayGeo = mergedWithBows;
     }
   }
 
