@@ -9,6 +9,7 @@ import {
   Heart,
   Layers,
   LayoutGrid,
+  Moon,
   PanelTop,
   PawPrint,
   Puzzle,
@@ -121,6 +122,16 @@ const SHAPE_OPTIONS: Array<{ id: TrayShape; label: string; icon: React.ReactNode
   { id: 'heart', label: 'Corazón', icon: <Heart className="w-3.5 h-3.5 shrink-0" /> },
   { id: 'paw', label: 'Pata de Gato', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
   { id: 'cloud', label: 'Nube', icon: <Cloud className="w-3.5 h-3.5 shrink-0" /> },
+  { id: 'crescent', label: 'Luna Creciente', icon: <Moon className="w-3.5 h-3.5 shrink-0" /> },
+  {
+    id: 'arch',
+    label: 'Rect. Lado Curvo',
+    icon: (
+      <svg viewBox="0 0 16 12" className="w-3.5 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M1.5 1.5 H10 A4.5 4.5 0 0 1 10 10.5 H1.5 Z" />
+      </svg>
+    ),
+  },
 ];
 
 const PATTERN_OPTIONS: Array<{
@@ -458,6 +469,54 @@ const TRAY_PRESETS: Array<{ label: string; patch: Partial<TrayConfig> }> = [
       modularStandEnabled: false,
     },
   },
+  {
+    label: 'Luna Creciente',
+    patch: {
+      shape: 'crescent',
+      widthMm: 146,
+      lengthMm: 175,
+      heightMm: 30,
+      wallThicknessMm: 4.5,
+      bottomThicknessMm: 4.0,
+      rimProfile: 'rounded',
+      rimRoundness: 0.95,
+      pattern: 'pleated',
+      patternDepthMm: 1.1,
+      patternDensity: 32,
+      interior: 'concave',
+      divisionStyle: 'grid',
+      divisionsX: 1,
+      divisionsZ: 1,
+      variableHeightEnabled: false,
+      modularStandEnabled: false,
+    },
+  },
+  {
+    label: 'Bandeja Arco D',
+    patch: {
+      shape: 'arch',
+      widthMm: 185,
+      lengthMm: 105,
+      heightMm: 34,
+      wallThicknessMm: 4.5,
+      bottomThicknessMm: 4.5,
+      rimProfile: 'rounded',
+      rimRoundness: 0.9,
+      pattern: 'pillars',
+      patternDepthMm: 2.6,
+      patternDensity: 34,
+      pillarTiltDeg: 0,
+      interior: 'concave',
+      divisionStyle: 'grid',
+      divisionsX: 2,
+      divisionsZ: 1,
+      gridSplitX: 0.42,
+      gridSplitZ: 0.5,
+      grid2x2Layout: 'cross',
+      variableHeightEnabled: false,
+      modularStandEnabled: false,
+    },
+  },
 ];
 
 export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
@@ -618,7 +677,7 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
                 type="button"
                 onClick={() => update('shape', opt.id)}
                 className={`inline-flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-medium text-left leading-tight transition-colors cursor-pointer ${
-                  opt.id === 'cloud' ? 'col-span-2' : ''
+                  opt.id === 'arch' ? 'col-span-2' : ''
                 } ${
                   active
                     ? 'bg-[#1D2432] border-amber-500/70 text-amber-400'
@@ -627,9 +686,9 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
               >
                 {opt.icon}
                 <span>{opt.label}</span>
-                {opt.id === 'cloud' && (
+                {opt.id === 'arch' && (
                   <span className="ml-auto text-[10px] font-normal text-slate-400">
-                    8 lóbulos cúmulo · ideal con Nube Mullida 3D
+                    Rectángulo con un extremo semicircular
                   </span>
                 )}
               </button>

@@ -259,6 +259,159 @@ function getNormalizedCloudPoints(denseN: number): Array<{ x: number; z: number 
   return normalized;
 }
 
+function buildArchPath(rx: number, rz: number, rLeftInput: number): THREE.Path {
+  // Rectangle with flat left edge (-X, lightly rounded FDM corners) and full semicircular right end (+X)
+  const rRight = Math.min(rz - 0.01, rx * 0.92);
+  const rLeft = Math.max(2.4, Math.min(rLeftInput, rz * 0.28, Math.max(2.4, rx * 2 - rRight - 4)));
+  const xRightArcCenter = rx - rRight;
+  const xLeft = -rx;
+  const path = new THREE.Path();
+
+  // CW from +Y in (x, z) -> Three.js Path (x, y) where y = z:
+  // Start top-left straight end -> top straight -> right semicircle -> bottom straight -> bottom-left corner -> left straight -> top-left corner
+  path.moveTo(xLeft + rLeft, -rz);
+  path.lineTo(xRightArcCenter, -rz);
+  path.absarc(xRightArcCenter, 0, rRight, -Math.PI * 0.5, Math.PI * 0.5, false);
+  path.lineTo(xLeft + rLeft, rz);
+  path.absarc(xLeft + rLeft, rz - rLeft, rLeft, Math.PI * 0.5, Math.PI, false);
+  path.lineTo(xLeft, -rz + rLeft);
+  path.absarc(xLeft + rLeft, -rz + rLeft, rLeft, Math.PI, Math.PI * 1.5, false);
+  path.closePath();
+  return path;
+}
+
+interface NormalizedCrescentData {
+  pts: Array<{ x: number; z: number }>;
+  spineNorm: Array<{ x: number; z: number }>;
+  bellyCenterXNorm: number;
+  innerBiteXNorm: number;
+}
+
+let cachedNormalizedCrescent: NormalizedCrescentData | null = null;
+
+/**
+ * Exact C1 tangent-continuous Crescent Moon built from 4 analytic circular arcs
+ * (outer moon arc + rounded top horn + concave inner bite + rounded bottom horn),
+ * plus its 64-point curved medial spine for self-intersection-free cavities.
+ */
+function getNormalizedCrescentData(): NormalizedCrescentData {
+  if (cachedNormalizedCrescent) return cachedNormalizedCrescent;
+
+  const R = 1.0;
+  const cx = 0.54;
+  const rIn = 0.74;
+  const rTip = 0.145;
+
+  const Ra = R - rTip;
+  const Rb = rIn + rTip;
+  const tx = (Ra * Ra - Rb * Rb + cx * cx) / (2 * cx);
+  const tz = Math.sqrt(Math.max(1e-6, Ra * Ra - tx * tx));
+
+  const aOutTop = Math.atan2(-tz, tx);
+  const aOutBot = Math.atan2(tz, tx);
+  const aOutStart = aOutBot;
+  const aOutEnd = Math.PI * 2 + aOutTop;
+
+  const aInTop = Math.atan2(-tz, tx - cx);
+  const aInBot = Math.atan2(tz, tx - cx);
+  const aInStart = aInTop + Math.PI * 2;
+  const aInEnd = aInBot;
+
+  let aTopStart = aOutTop;
+  let aTopEnd = Math.atan2(-tz, tx - cx) + Math.PI;
+  while (aTopEnd < aTopStart) aTopEnd += Math.PI * 2;
+
+  let aBotStart = Math.atan2(tz, tx - cx) - Math.PI;
+  let aBotEnd = aOutBot;
+  while (aBotEnd < aBotStart) aBotEnd += Math.PI * 2;
+
+  const raw: Array<{ x: number; z: number }> = [];
+  const pushArc = (ox: number, oz: number, rad: number, a0: number, a1: number, steps: number) => {
+    for (let i = 0; i < steps; i++) {
+      const a = a0 + (a1 - a0) * (i / steps);
+      raw.push({ x: ox + rad * Math.cos(a), z: oz + rad * Math.sin(a) });
+    }
+  };
+
+  pushArc(0, 0, R, aOutStart, aOutEnd, 820);
+  pushArc(tx, -tz, rTip, aTopStart, aTopEnd, 204);
+  pushArc(cx, 0, rIn, aInStart, aInEnd, 820);
+  pushArc(tx, tz, rTip, aBotStart, aBotEnd, 204);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of raw) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const bCx = (minX + maxX) * 0.5;
+  const bCz = (minZ + maxZ) * 0.5;
+  const invHalfW = 2 / Math.max(1e-5, maxX - minX);
+  const invHalfZ = 2 / Math.max(1e-5, maxZ - minZ);
+
+  const pts = raw.map((p) => ({
+    x: (p.x - bCx) * invHalfW,
+    z: (p.z - bCz) * invHalfZ,
+  }));
+
+  // Curved circular medial spine passing cleanly through bottom horn (tx, +tz), belly mid (-0.60, 0), and top horn (tx, -tz)
+  const bellyMidRawX = 0.5 * (-R + (cx - rIn));
+  const spineCenterX = (tx * tx + tz * tz - bellyMidRawX * bellyMidRawX) / (2 * (tx - bellyMidRawX));
+  const spineRad = Math.abs(spineCenterX - bellyMidRawX);
+  const aSpineBot = Math.atan2(tz, tx - spineCenterX);
+  const aSpineTop = Math.atan2(-tz, tx - spineCenterX) + Math.PI * 2;
+  const SPINE_N = 64;
+  const spineNorm: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < SPINE_N; i++) {
+    // Inset slightly from extreme tips (t in [0.06, 0.94]) so horn tips stay softly rounded
+    const t = 0.06 + 0.88 * (i / (SPINE_N - 1));
+    const a = aSpineBot + (aSpineTop - aSpineBot) * t;
+    const sxRaw = spineCenterX + spineRad * Math.cos(a);
+    const szRaw = spineRad * Math.sin(a);
+    spineNorm.push({
+      x: (sxRaw - bCx) * invHalfW,
+      z: (szRaw - bCz) * invHalfZ,
+    });
+  }
+
+  const bellyCenterXNorm = (bellyMidRawX - bCx) * invHalfW;
+  const innerBiteXNorm = (cx - rIn - bCx) * invHalfW;
+
+  cachedNormalizedCrescent = { pts, spineNorm, bellyCenterXNorm, innerBiteXNorm };
+  return cachedNormalizedCrescent;
+}
+
+function closestPointOnPolyline(
+  x: number,
+  z: number,
+  poly: Array<{ x: number; z: number }>
+): { x: number; z: number } {
+  let bestX = poly[0].x;
+  let bestZ = poly[0].z;
+  let bestD2 = Infinity;
+  for (let i = 0; i < poly.length - 1; i++) {
+    const a = poly[i];
+    const b = poly[i + 1];
+    const vx = b.x - a.x;
+    const vz = b.z - a.z;
+    const l2 = vx * vx + vz * vz;
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / l2)) : 0;
+    const px = a.x + t * vx;
+    const pz = a.z + t * vz;
+    const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestX = px;
+      bestZ = pz;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
 function wrapAngle2Pi(angle: number): number {
   const twoPi = Math.PI * 2;
   return ((angle % twoPi) + twoPi) % twoPi;
@@ -323,6 +476,20 @@ function sampleShapePerimeter(
     const unitCloud = getNormalizedCloudPoints(DENSE_N);
     for (let i = 0; i < DENSE_N; i++) {
       densePts.push({ x: unitCloud[i].x * rx, z: unitCloud[i].z * rz });
+    }
+  } else if (shape === 'arch') {
+    const path = buildArchPath(rx, rz, minCornerRadiusMm);
+    const pts = path.getSpacedPoints(DENSE_N);
+    for (let i = 0; i < DENSE_N; i++) {
+      const pt = pts[i % pts.length];
+      densePts.push({ x: pt.x, z: pt.y });
+    }
+  } else if (shape === 'crescent') {
+    const crescent = getNormalizedCrescentData();
+    const rawPts = crescent.pts;
+    for (let i = 0; i < DENSE_N; i++) {
+      const pt = rawPts[Math.floor((i / DENSE_N) * rawPts.length) % rawPts.length];
+      densePts.push({ x: pt.x * rx, z: pt.z * rz });
     }
   } else {
     const r = computeCornerRadius(shape, rx, rz, minCornerRadiusMm, tightCorner);
@@ -1100,7 +1267,7 @@ function innerHalfSpanXAtZ(
   if (shape === 'circular') {
     return Math.sqrt(Math.max(0, innerHalfW * innerHalfW - az * az));
   }
-  if (shape === 'oval' || shape === 'heart' || shape === 'paw' || shape === 'cloud') {
+  if (shape === 'oval' || shape === 'heart' || shape === 'paw' || shape === 'cloud' || shape === 'crescent') {
     const ratio = az / innerHalfL;
     return innerHalfW * Math.sqrt(Math.max(0, 1 - ratio * ratio));
   }
@@ -1392,14 +1559,18 @@ function resolveFdmSafeTrayParams(
   const isRadial = config.divisionStyle === 'radial';
   const effRadialSpokes = Math.max(2, Math.min(6, Math.round(config.radialSpokeCount ?? 3)));
 
-  // Compute true minimum inner radial clearance from (0,0) (accounts for heart's top cleft!)
+  // Compute true minimum inner radial clearance from radial origin (belly center on crescent, (0,0) elsewhere)
+  const radialOriginX =
+    config.shape === 'crescent'
+      ? getNormalizedCrescentData().bellyCenterXNorm * (config.widthMm * 0.5)
+      : 0;
   let minInnerRad = Math.min(innerW, innerL) * 0.5;
   if (probePoints && probePoints.length > 0) {
     let minD = Infinity;
     for (const p of probePoints) {
       const ix = p.x - p.nx * wallT;
       const iz = p.z - p.nz * wallT;
-      const d = Math.hypot(ix, iz);
+      const d = Math.hypot(ix - radialOriginX, iz);
       if (d < minD) minD = d;
     }
     if (Number.isFinite(minD) && minD > 8) {
@@ -2004,7 +2175,13 @@ function appendZeroCsgDividedInterior(
   }
 
   const distToOuterWall = (x: number, z: number): number => {
-    if (config.shape === 'heart' || config.shape === 'paw' || config.shape === 'cloud') {
+    if (
+      config.shape === 'heart' ||
+      config.shape === 'paw' ||
+      config.shape === 'cloud' ||
+      config.shape === 'arch' ||
+      config.shape === 'crescent'
+    ) {
       return pointToLoopDistance(x, z, basePoly);
     }
     return distanceToInnerBoundary(config.shape, innerHalfW, innerHalfL, innerCornerR, x, z);
@@ -2067,6 +2244,7 @@ function appendZeroCsgDividedInterior(
       theta1: number;
       rOuterCyl: number;
       angleToWallR: Float64Array;
+      originX?: number;
     }
   ) => {
     if (rawPoly.length < 3) return;
@@ -2121,9 +2299,10 @@ function appendZeroCsgDividedInterior(
       spineTargets = new Array(M);
       let minChannelHalf = Infinity;
 
+      const originX = radialSectorMeta.originX ?? 0;
       for (let i = 0; i < M; i++) {
         const v = ringVerts[i];
-        let a = Math.atan2(v.x, -v.z);
+        let a = Math.atan2(v.x - originX, -v.z);
         // Unwrap a into [theta0 - 0.5, theta1 + 0.5]
         while (a < theta0 - 0.5) a += Math.PI * 2;
         while (a > theta1 + 0.5) a -= Math.PI * 2;
@@ -2135,7 +2314,7 @@ function appendZeroCsgDividedInterior(
         const chHalf = Math.max(3, (rWall - rOuterCyl) * 0.5);
         if (chHalf < minChannelHalf) minChannelHalf = chHalf;
         spineTargets[i] = {
-          x: rMid * Math.sin(aClamped),
+          x: originX + rMid * Math.sin(aClamped),
           z: -rMid * Math.cos(aClamped),
         };
       }
@@ -2157,18 +2336,22 @@ function appendZeroCsgDividedInterior(
   };
 
   if (isRadial) {
-    // RADIAL LAYOUT: 1 central circular cylinder + N radial outer compartments (default 3 like pink heart photo)
+    // RADIAL LAYOUT: 1 central circular cylinder + N radial outer compartments
     const rInnerCyl = fdm.effCenterCircleDia * 0.5;
     const rOuterCyl = rInnerCyl + effDivT;
     const spokeCount = fdm.effRadialSpokes;
     const rotRad = (((config.radialRotationDeg ?? 0) % 360) * Math.PI) / 180;
+    const radCx =
+      config.shape === 'crescent'
+        ? getNormalizedCrescentData().bellyCenterXNorm * outerRx
+        : 0;
 
-    // Precompute 360-bin polar wall radius table for smooth medial spine calculation
+    // Precompute 360-bin polar wall radius table around (radCx, 0) for smooth medial spine calculation
     const BINS = 360;
     const angleToWallR = new Float64Array(BINS);
     for (let b = 0; b < BINS; b++) {
       const th = (b / BINS) * Math.PI * 2;
-      const hit = intersectOffsetRayWithLoop(0, 0, Math.sin(th), -Math.cos(th), basePoly);
+      const hit = intersectOffsetRayWithLoop(radCx, 0, Math.sin(th), -Math.cos(th), basePoly);
       angleToWallR[b] = hit ? hit.dist : Math.min(innerHalfW, innerHalfL);
     }
 
@@ -2180,7 +2363,7 @@ function appendZeroCsgDividedInterior(
       const dx = Math.sin(th);
       const dz = -Math.cos(th);
       centerPoly.push({
-        x: rInnerCyl * dx,
+        x: radCx + rInnerCyl * dx,
         z: rInnerCyl * dz,
         divDirX: dx,
         divDirZ: dz,
@@ -2220,14 +2403,14 @@ function appendZeroCsgDividedInterior(
       const n1z = -Math.sin(theta1);
 
       const hit0 = intersectOffsetRayWithLoop(
-        halfDivT * n0x,
+        radCx + halfDivT * n0x,
         halfDivT * n0z,
         d0x,
         d0z,
         basePoly
       );
       const hit1 = intersectOffsetRayWithLoop(
-        halfDivT * n1x,
+        radCx + halfDivT * n1x,
         halfDivT * n1z,
         d1x,
         d1z,
@@ -2235,9 +2418,9 @@ function appendZeroCsgDividedInterior(
       );
       if (!hit0 || !hit1) continue;
 
-      const ax0 = halfDivT * n0x + tCyl * d0x;
+      const ax0 = radCx + halfDivT * n0x + tCyl * d0x;
       const az0 = halfDivT * n0z + tCyl * d0z;
-      const ax1 = halfDivT * n1x + tCyl * d1x;
+      const ax1 = radCx + halfDivT * n1x + tCyl * d1x;
       const az1 = halfDivT * n1z + tCyl * d1z;
 
       const sectorPoly: ClippedPolyVertex[] = [];
@@ -2268,14 +2451,14 @@ function appendZeroCsgDividedInterior(
       pushUnique({ x: ax1, z: az1, divDirX: -n1x, divDirZ: -n1z });
 
       // 4. Inner circular arc along rOuterCyl from A1 back to A0 (outward divider normal = toward center)
-      let angA0 = Math.atan2(ax0, -az0);
-      let angA1 = Math.atan2(ax1, -az1);
+      let angA0 = Math.atan2(ax0 - radCx, -az0);
+      let angA1 = Math.atan2(ax1 - radCx, -az1);
       while (angA1 < angA0) angA1 += Math.PI * 2;
       const arcSpan = angA1 - angA0;
       const arcSteps = Math.max(6, Math.ceil((arcSpan * rOuterCyl) / 3.0));
       for (let s = 1; s < arcSteps; s++) {
         const a = angA1 - (arcSpan * s) / arcSteps;
-        const cxPt = rOuterCyl * Math.sin(a);
+        const cxPt = radCx + rOuterCyl * Math.sin(a);
         const czPt = -rOuterCyl * Math.cos(a);
         pushUnique({
           x: cxPt,
@@ -2300,6 +2483,7 @@ function appendZeroCsgDividedInterior(
         theta1,
         rOuterCyl,
         angleToWallR,
+        originX: radCx,
       });
     }
   } else {
@@ -2308,20 +2492,28 @@ function appendZeroCsgDividedInterior(
     const MIN_FLEX_CELL_MM = 14.0;
 
     const xDivCenters: number[] = [];
+    const crescentMaxX =
+      config.shape === 'crescent'
+        ? getNormalizedCrescentData().innerBiteXNorm * outerRx - wallT - 8
+        : Infinity;
     if (isFlexible2x2 && divX === 2) {
       const splitX = Math.max(0.22, Math.min(0.78, config.gridSplitX ?? 0.5));
       const rawX = -innerHalfW + innerW * splitX;
       const maxCurvedX =
         config.shape === 'rectangular'
           ? innerHalfW
-          : config.shape === 'capsule'
+          : config.shape === 'capsule' || config.shape === 'arch'
           ? innerHalfW * 0.72
           : innerHalfW * 0.56;
       const limitX = Math.max(0, Math.min(maxCurvedX, innerHalfW - MIN_FLEX_CELL_MM - halfDivT));
-      xDivCenters.push(Math.max(-limitX, Math.min(limitX, rawX)));
+      const xMinSafe = -limitX;
+      const xMaxSafe = Math.min(limitX, crescentMaxX);
+      xDivCenters.push(Math.max(xMinSafe, Math.min(xMaxSafe, rawX)));
     } else {
+      const effXSpanMax = Math.min(innerHalfW, crescentMaxX + MIN_FLEX_CELL_MM);
+      const effXSpanW = Math.max(24, effXSpanMax - -innerHalfW);
       for (let i = 1; i < divX; i++) {
-        xDivCenters.push(-innerHalfW + (innerW * i) / divX);
+        xDivCenters.push(-innerHalfW + (effXSpanW * i) / divX);
       }
     }
 
@@ -3091,8 +3283,8 @@ function buildWatertightTrayAndCavity(
   }
 
   // 2. Bottom solid cap at Y = 0 (downward normal -Y)
-  if (isMelt) {
-    // Use earcut for arbitrary non-star-shaped melted puddle footprints (0 overlapping triangles)
+  if (isMelt || config.shape === 'crescent') {
+    // Use earcut for non-star-shaped footprints (melted puddles & deep concave crescent moons)
     const bottomCoords = new Array<number>(U * 2);
     for (let u = 0; u < U; u++) {
       bottomCoords[u * 2] = outerGridX[u][0];
@@ -3203,6 +3395,27 @@ function buildWatertightTrayAndCavity(
     const cavRingsY: number[][] = [];
     const cavRingsZ: number[][] = [];
     const lastRimIdx = rimCount - 1;
+    const useCrescentSpine = config.shape === 'crescent';
+
+    let spineTargets: Array<{ x: number; z: number }> | null = null;
+    if (useCrescentSpine) {
+      const cRx = Math.max(12, config.widthMm * 0.5);
+      const cRz = Math.max(12, config.lengthMm * 0.5);
+      const spineWorld = getNormalizedCrescentData().spineNorm.map((s) => ({
+        x: s.x * cRx,
+        z: s.z * cRz,
+      }));
+      spineTargets = innerContour.map((c) => closestPointOnPolyline(c.x, c.z, spineWorld));
+    }
+
+    const lerpTargetX = (u: number, frac: number) =>
+      spineTargets
+        ? spineTargets[u].x + (innerContour[u].x - spineTargets[u].x) * frac
+        : innerContour[u].x * frac;
+    const lerpTargetZ = (u: number, frac: number) =>
+      spineTargets
+        ? spineTargets[u].z + (innerContour[u].z - spineTargets[u].z) * frac
+        : innerContour[u].z * frac;
 
     if (config.interior === 'straight') {
       const innerHalfMin =
@@ -3215,21 +3428,28 @@ function buildWatertightTrayAndCavity(
       const botFillet = Math.min(1.6, Math.max(0.5, fdm.cavityDepth * 0.12), Math.max(0.5, innerHalfMin * 0.25));
       const flatFrac = Math.max(0.25, 1 - botFillet / Math.max(botFillet + 1, innerHalfMin));
 
-      cavRingsX.push(new Array(U).fill(0));
-      cavRingsY.push(new Array(U).fill(baseT));
-      cavRingsZ.push(new Array(U).fill(0));
+      if (!useCrescentSpine) {
+        cavRingsX.push(new Array(U).fill(0));
+        cavRingsY.push(new Array(U).fill(baseT));
+        cavRingsZ.push(new Array(U).fill(0));
+      }
 
-      cavRingsX.push(innerContour.map((c) => c.x * flatFrac));
+      const floorLoop = innerContour.map((_, u) => ({
+        x: lerpTargetX(u, flatFrac),
+        z: lerpTargetZ(u, flatFrac),
+      }));
+      if (useCrescentSpine) applyMicroReflexBow(floorLoop, 0.012, 1);
+      cavRingsX.push(floorLoop.map((p) => p.x));
       cavRingsY.push(new Array(U).fill(baseT));
-      cavRingsZ.push(innerContour.map((c) => c.z * flatFrac));
+      cavRingsZ.push(floorLoop.map((p) => p.z));
 
       for (let s = 1; s <= 3; s++) {
         const a = (s / 3) * (Math.PI * 0.5);
         const frac = flatFrac + (1 - flatFrac) * Math.sin(a);
         const yVal = baseT + botFillet * (1 - Math.cos(a));
-        cavRingsX.push(innerContour.map((c) => c.x * frac));
+        cavRingsX.push(innerContour.map((_, u) => lerpTargetX(u, frac)));
         cavRingsY.push(new Array(U).fill(yVal));
-        cavRingsZ.push(innerContour.map((c) => c.z * frac));
+        cavRingsZ.push(innerContour.map((_, u) => lerpTargetZ(u, frac)));
       }
 
       cavRingsX.push(rimRingX[lastRimIdx].slice());
@@ -3245,12 +3465,13 @@ function buildWatertightTrayAndCavity(
         ) *
           0.5 -
         wallT;
-      const maxBowlRise = Math.max(14, innerHalfMin * 1.15);
+      const maxBowlRise = Math.max(14, innerHalfMin * (useCrescentSpine ? 0.65 : 1.15));
+      const minRFrac = useCrescentSpine ? 0.16 : 0.0;
 
       for (let k = 0; k <= K; k++) {
         const t = k / K;
         const angle = t * (Math.PI * 0.5);
-        const rFrac = k === K ? 1.0 : Math.sin(angle);
+        const rFrac = k === K ? 1.0 : minRFrac + (1 - minRFrac) * Math.sin(angle);
         const yFrac = k === K ? 1.0 : 1 - Math.cos(angle);
         const ringX: number[] = [];
         const ringY: number[] = [];
@@ -3260,9 +3481,17 @@ function buildWatertightTrayAndCavity(
           const rimInnerY = rimRingY[lastRimIdx][u];
           const availRise = Math.max(1, rimInnerY - baseT);
           const scoopRise = Math.min(availRise, maxBowlRise);
-          ringX.push(k === K ? rimRingX[lastRimIdx][u] : innerContour[u].x * rFrac);
-          ringZ.push(k === K ? rimRingZ[lastRimIdx][u] : innerContour[u].z * rFrac);
+          ringX.push(k === K ? rimRingX[lastRimIdx][u] : lerpTargetX(u, rFrac));
+          ringZ.push(k === K ? rimRingZ[lastRimIdx][u] : lerpTargetZ(u, rFrac));
           ringY.push(k === K && scoopRise >= availRise - 1e-6 ? rimInnerY : baseT + scoopRise * yFrac);
+        }
+        if (useCrescentSpine && k === 0) {
+          const floorLoop = ringX.map((x, u) => ({ x, z: ringZ[u] }));
+          applyMicroReflexBow(floorLoop, 0.012, 1);
+          for (let u = 0; u < U; u++) {
+            ringX[u] = floorLoop[u].x;
+            ringZ[u] = floorLoop[u].z;
+          }
         }
         cavRingsX.push(ringX);
         cavRingsY.push(ringY);
@@ -3285,22 +3514,58 @@ function buildWatertightTrayAndCavity(
     }
 
     const totalCavRings = cavRingsX.length;
-    for (let u = 0; u < U; u++) {
-      const uNext = (u + 1) % U;
-      pushTri(
-        trayPositions,
-        0, cavRingsY[0][0], 0,
-        cavRingsX[1][uNext], cavRingsY[1][uNext], cavRingsZ[1][uNext],
-        cavRingsX[1][u], cavRingsY[1][u], cavRingsZ[1][u]
-      );
-      for (let k = 1; k < totalCavRings - 1; k++) {
-        pushQuad(
+    if (useCrescentSpine) {
+      // Close innermost floor ring (k = 0) with earcut (+Y upward normal)
+      const fCoords = new Array<number>(U * 2);
+      for (let u = 0; u < U; u++) {
+        fCoords[u * 2] = cavRingsX[0][u];
+        fCoords[u * 2 + 1] = cavRingsZ[0][u];
+      }
+      const fTris = earcut(fCoords);
+      for (let t = 0; t < fTris.length; t += 3) {
+        const i0 = fTris[t];
+        const i1 = fTris[t + 1];
+        const i2 = fTris[t + 2];
+        const ax = cavRingsX[0][i0], az = cavRingsZ[0][i0];
+        const bx = cavRingsX[0][i1], bz = cavRingsZ[0][i1];
+        const cx = cavRingsX[0][i2], cz = cavRingsZ[0][i2];
+        const crossY = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        if (crossY >= 0) {
+          pushTri(trayPositions, ax, baseT, az, bx, baseT, bz, cx, baseT, cz);
+        } else {
+          pushTri(trayPositions, ax, baseT, az, cx, baseT, cz, bx, baseT, bz);
+        }
+      }
+      for (let u = 0; u < U; u++) {
+        const uNext = (u + 1) % U;
+        for (let k = 0; k < totalCavRings - 1; k++) {
+          pushQuad(
+            trayPositions,
+            cavRingsX[k][u], cavRingsY[k][u], cavRingsZ[k][u],
+            cavRingsX[k][uNext], cavRingsY[k][uNext], cavRingsZ[k][uNext],
+            cavRingsX[k + 1][uNext], cavRingsY[k + 1][uNext], cavRingsZ[k + 1][uNext],
+            cavRingsX[k + 1][u], cavRingsY[k + 1][u], cavRingsZ[k + 1][u]
+          );
+        }
+      }
+    } else {
+      for (let u = 0; u < U; u++) {
+        const uNext = (u + 1) % U;
+        pushTri(
           trayPositions,
-          cavRingsX[k][u], cavRingsY[k][u], cavRingsZ[k][u],
-          cavRingsX[k][uNext], cavRingsY[k][uNext], cavRingsZ[k][uNext],
-          cavRingsX[k + 1][uNext], cavRingsY[k + 1][uNext], cavRingsZ[k + 1][uNext],
-          cavRingsX[k + 1][u], cavRingsY[k + 1][u], cavRingsZ[k + 1][u]
+          0, cavRingsY[0][0], 0,
+          cavRingsX[1][uNext], cavRingsY[1][uNext], cavRingsZ[1][uNext],
+          cavRingsX[1][u], cavRingsY[1][u], cavRingsZ[1][u]
         );
+        for (let k = 1; k < totalCavRings - 1; k++) {
+          pushQuad(
+            trayPositions,
+            cavRingsX[k][u], cavRingsY[k][u], cavRingsZ[k][u],
+            cavRingsX[k][uNext], cavRingsY[k][uNext], cavRingsZ[k][uNext],
+            cavRingsX[k + 1][uNext], cavRingsY[k + 1][uNext], cavRingsZ[k + 1][uNext],
+            cavRingsX[k + 1][u], cavRingsY[k + 1][u], cavRingsZ[k + 1][u]
+          );
+        }
       }
     }
   }

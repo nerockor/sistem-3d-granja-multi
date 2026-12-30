@@ -350,15 +350,17 @@ function buildStadiumLoopCW(
   widthMm: number,
   alongX: boolean,
   arcSegs = 16,
-  straightSegs = 6
+  straightSegs = 6,
+  centerX = 0,
+  centerZ = 0
 ): Pt2D[] {
   const r = widthMm * 0.5;
   const halfStraight = Math.max(0.5, lengthMm * 0.5 - r);
   const pts: Pt2D[] = [];
 
   const pushPt = (u: number, v: number) => {
-    if (alongX) pts.push({ x: u, z: v });
-    else pts.push({ x: -v, z: u });
+    if (alongX) pts.push({ x: centerX + u, z: centerZ + v });
+    else pts.push({ x: centerX - v, z: centerZ + u });
   };
 
   // CW from +Y: right cap (+halfStraight, -r -> +r), bottom edge (+r -> -halfStraight),
@@ -433,7 +435,8 @@ function appendRevolvedKnob(
   style: 'round' | 'cylinder',
   baseTopY: number,
   diameterMm: number,
-  heightMm: number
+  heightMm: number,
+  centerX = 0
 ) {
   const segs = 40;
   const rMax = Math.max(6.5, Math.min(18, diameterMm * 0.5));
@@ -531,10 +534,10 @@ function appendRevolvedKnob(
       const s1 = Math.sin(a1);
       pushQuad(
         target,
-        r0 * c0, y0, r0 * s0,
-        r1 * c0, y1, r1 * s0,
-        r1 * c1, y1, r1 * s1,
-        r0 * c1, y0, r0 * s1
+        centerX + r0 * c0, y0, r0 * s0,
+        centerX + r1 * c0, y1, r1 * s0,
+        centerX + r1 * c1, y1, r1 * s1,
+        centerX + r0 * c1, y0, r0 * s1
       );
     }
   }
@@ -546,9 +549,9 @@ function appendRevolvedKnob(
     const a1 = ((i + 1) / segs) * Math.PI * 2;
     pushTri(
       target,
-      0, yEmbed, 0,
-      rBot * Math.cos(a0), yEmbed, rBot * Math.sin(a0),
-      rBot * Math.cos(a1), yEmbed, rBot * Math.sin(a1)
+      centerX, yEmbed, 0,
+      centerX + rBot * Math.cos(a0), yEmbed, rBot * Math.sin(a0),
+      centerX + rBot * Math.cos(a1), yEmbed, rBot * Math.sin(a1)
     );
   }
 
@@ -560,9 +563,9 @@ function appendRevolvedKnob(
     const a1 = ((i + 1) / segs) * Math.PI * 2;
     pushTri(
       target,
-      0, yTop, 0,
-      rLast * Math.cos(a1), yLast, rLast * Math.sin(a1),
-      rLast * Math.cos(a0), yLast, rLast * Math.sin(a0)
+      centerX, yTop, 0,
+      centerX + rLast * Math.cos(a1), yLast, rLast * Math.sin(a1),
+      centerX + rLast * Math.cos(a0), yLast, rLast * Math.sin(a0)
     );
   }
 }
@@ -576,7 +579,8 @@ function appendBarKnob(
   diameterMm: number,
   heightMm: number,
   alongX: boolean,
-  maxSafeLenMm: number
+  maxSafeLenMm: number,
+  centerX = 0
 ) {
   const barW = Math.max(8.5, Math.min(18, diameterMm * 0.56));
   const barL = Math.max(barW + 8, Math.min(maxSafeLenMm, diameterMm * 2.15));
@@ -603,7 +607,9 @@ function appendBarKnob(
     });
   }
 
-  const rings: Pt2D[][] = ringsSpec.map((s) => buildStadiumLoopCW(s.l, s.w, alongX, 12, 4));
+  const rings: Pt2D[][] = ringsSpec.map((s) =>
+    buildStadiumLoopCW(s.l, s.w, alongX, 12, 4, centerX, 0)
+  );
   applyMicroReflexBow(rings[0], 0.012, 1);
   applyMicroReflexBow(rings[rings.length - 1], 0.012, 1);
 
@@ -721,10 +727,30 @@ export function buildParametricLidGeometry(input: LidBuildInput): LidBuildOutput
     }
   }
 
-  // Determine natural long axis for linear slot / bar knob
+  // Determine natural long axis & center anchor (crescent belly center vs (0,0) for centered shapes)
   const effL = config.shape === 'circular' ? config.widthMm : config.lengthMm;
+  let anchorX = 0;
+  if (config.shape === 'crescent') {
+    // Compute exact midpoint of bottomRing along z = 0 (crescent belly!)
+    const zCrossings: number[] = [];
+    for (let i = 0; i < bottomRing.length; i++) {
+      const a = bottomRing[i];
+      const b = bottomRing[(i + 1) % bottomRing.length];
+      if ((a.z <= 0 && b.z > 0) || (b.z <= 0 && a.z > 0)) {
+        const t = (0 - a.z) / (b.z - a.z);
+        zCrossings.push(a.x + t * (b.x - a.x));
+      }
+    }
+    if (zCrossings.length >= 2) {
+      zCrossings.sort((a, b) => a - b);
+      anchorX = 0.5 * (zCrossings[0] + zCrossings[1]);
+    }
+  }
+
   const alongX =
-    config.shape === 'heart' || config.shape === 'paw' || config.shape === 'cloud'
+    config.shape === 'crescent'
+      ? false
+      : config.shape === 'heart' || config.shape === 'paw' || config.shape === 'cloud' || config.shape === 'arch'
       ? true
       : config.widthMm >= effL * 0.92;
 
@@ -740,7 +766,15 @@ export function buildParametricLidGeometry(input: LidBuildInput): LidBuildOutput
 
     // Iteratively guarantee the entire slot + top bevel stays strictly inside bottomRing & topRing with >= 6.5 mm bridge
     const fitsWithMargin = (len: number, wid: number): boolean => {
-      const testLoop = buildStadiumLoopCW(len + slotChamfer * 2, wid + slotChamfer * 2, alongX, 12, 4);
+      const testLoop = buildStadiumLoopCW(
+        len + slotChamfer * 2,
+        wid + slotChamfer * 2,
+        alongX,
+        12,
+        4,
+        anchorX,
+        0
+      );
       for (const pt of testLoop) {
         if (!isPointInsideLoop(pt.x, pt.z, bottomRing)) return false;
         if (pointToLoopDistance(pt.x, pt.z, bottomRing) < minMarginMm) return false;
@@ -765,14 +799,16 @@ export function buildParametricLidGeometry(input: LidBuildInput): LidBuildOutput
       );
     }
 
-    const slotBottom = buildStadiumLoopCW(slotL, slotW, alongX, 16, 6);
-    const slotMid = buildStadiumLoopCW(slotL, slotW, alongX, 16, 6);
+    const slotBottom = buildStadiumLoopCW(slotL, slotW, alongX, 16, 6, anchorX, 0);
+    const slotMid = buildStadiumLoopCW(slotL, slotW, alongX, 16, 6, anchorX, 0);
     const slotTop = buildStadiumLoopCW(
       slotL + slotChamfer * 2,
       slotW + slotChamfer * 2,
       alongX,
       16,
-      6
+      6,
+      anchorX,
+      0
     );
     applyMicroReflexBow(slotBottom, 0.014, -1);
     applyMicroReflexBow(slotMid, 0.014, -1);
@@ -813,14 +849,14 @@ export function buildParametricLidGeometry(input: LidBuildInput): LidBuildOutput
       const knobDia = Math.max(14, Math.min(34, config.lidKnobDiameterMm ?? 22));
       const knobH = Math.max(12, Math.min(28, config.lidKnobHeightMm ?? 18));
 
-      // Check central clear radius so knob never overhangs the lid top face
-      const centerClearR = pointToLoopDistance(0, 0, topRing);
+      // Check central clear radius around anchorX so knob never overhangs the lid top face
+      const centerClearR = pointToLoopDistance(anchorX, 0, topRing);
       const safeDia = Math.max(12, Math.min(knobDia, Math.floor((centerClearR - 3) * 2)));
       if (knobStyle === 'bar') {
         const maxBarLen = Math.max(20, Math.floor(centerClearR * 1.45));
-        appendBarKnob(positions, totalBodyH, safeDia, knobH, alongX, maxBarLen);
+        appendBarKnob(positions, totalBodyH, safeDia, knobH, alongX, maxBarLen, anchorX);
       } else {
-        appendRevolvedKnob(positions, knobStyle, totalBodyH, safeDia, knobH);
+        appendRevolvedKnob(positions, knobStyle, totalBodyH, safeDia, knobH, anchorX);
       }
     }
   }
