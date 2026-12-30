@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Code2, Columns2, Cpu, Download, History, LogOut, Mountain } from 'lucide-react';
+import { Code2, Columns2, Cpu, CupSoda, Download, History, LogOut, Mountain } from 'lucide-react';
 import {
   AIModelId,
+  CanDispenserBarrelSpec,
+  CanDispenserConfig,
+  CanDispenserFdmReport,
   ClonePlacement,
   CountryGeoPayload,
   CountrySummary,
@@ -30,9 +33,11 @@ import {
 import { exportBinarySTL } from './utils/stlExporter';
 import { buildTopographicCountryMesh } from './utils/topoBuilder';
 import { buildParametricTray } from './utils/trayBuilder';
+import { buildCanDispenserMesh } from './utils/canDispenserBuilder';
 import { LeftGeneratorPanel } from './components/LeftGeneratorPanel';
 import { TopoGeneratorPanel } from './components/TopoGeneratorPanel';
 import { TrayGeneratorPanel } from './components/TrayGeneratorPanel';
+import { CanDispenserPanel } from './components/CanDispenserPanel';
 import { Viewport3D } from './components/Viewport3D';
 import { RightPreSlicerPanel } from './components/RightPreSlicerPanel';
 import { CodeHistoryDrawer } from './components/CodeHistoryDrawer';
@@ -236,6 +241,23 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
   const [trayFdmReport, setTrayFdmReport] = useState<TrayFdmReport | null>(null);
   const [hasSeparateTrayParts, setHasSeparateTrayParts] = useState(false);
   const [hasSeparateLid, setHasSeparateLid] = useState(false);
+
+  // 2-Can Push-Through Dispenser state (Phase 1 Mechanics)
+  const [canDispenserConfig, setCanDispenserConfig] = useState<CanDispenserConfig>({
+    presetId: 'std-355',
+    canDiameterMm: 66.0,
+    canHeightMm: 122.0,
+    clearanceMm: 1.0,
+    wallThicknessMm: 3.0,
+    topExposeMm: 18,
+    tabCount: 6,
+    bottomRetentionMm: 1.2,
+    topRetentionMm: 0.8,
+    bottomTabLengthMm: 36,
+    decorMode: 'smooth',
+  });
+  const [canFdmReport, setCanFdmReport] = useState<CanDispenserFdmReport | null>(null);
+  const [canBarrelSpec, setCanBarrelSpec] = useState<CanDispenserBarrelSpec | null>(null);
   const separateTrayPartsRef = useRef<{
     tray: THREE.BufferGeometry;
     stand: THREE.BufferGeometry | null;
@@ -446,6 +468,43 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
     }, 65);
     return () => window.clearTimeout(timer);
   }, [studioMode, trayConfig, slicerConfig.nozzleDiameter, printerId, rebuildTray]);
+
+  const rebuildCanDispenser = useCallback(
+    (cfg: CanDispenserConfig, nozzleMm: number, maxBedZMm: number) => {
+      try {
+        const result = buildCanDispenserMesh(cfg, nozzleMm, maxBedZMm);
+        clearSeparateTrayParts();
+        setGeometry((prev) => {
+          if (prev) prev.dispose();
+          return result.geometry;
+        });
+        setNaturalSizeMm(result.naturalSizeMm);
+        setTargetSizeMm(result.naturalSizeMm);
+        setTriangleCount(result.triangleCount);
+        setCanFdmReport(result.fdmReport);
+        setCanBarrelSpec(result.barrelSpec);
+        setPartOffsetXZ({ x: 0, z: 0 });
+        setCloneCount(1);
+
+        setActiveTitle(`Dispensador 2 Latas · Ø${cfg.canDiameterMm} mm`);
+        setActiveSummary(
+          `Ø${result.fdmReport.effectiveOuterDiameterMm}×${result.fdmReport.effectiveTotalHeightMm} mm · ${cfg.tabCount} pestañas push-through · Pared ${result.fdmReport.effectiveWallThicknessMm} mm`
+        );
+      } catch {
+        // Ignore transient states during slider drag
+      }
+    },
+    [clearSeparateTrayParts]
+  );
+
+  useEffect(() => {
+    if (studioMode !== 'can-dispenser') return;
+    const maxBedZ = PRINTER_PROFILES[printerId].volumeMm.y;
+    const timer = window.setTimeout(() => {
+      rebuildCanDispenser(canDispenserConfig, slicerConfig.nozzleDiameter, maxBedZ);
+    }, 55);
+    return () => window.clearTimeout(timer);
+  }, [studioMode, canDispenserConfig, slicerConfig.nozzleDiameter, printerId, rebuildCanDispenser]);
 
   const handleSwitchStudioMode = (mode: StudioMode) => {
     setStudioMode(mode);
@@ -864,7 +923,7 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
         {/* Unified Left Sidebar with CAD AI / Real Topographic Map 3D / Parametric Trays Mode Switcher */}
         <aside className="w-full lg:w-[364px] shrink-0 h-full bg-[#13171F] border-r border-[#262D3B] flex flex-col min-h-0">
           <div className="p-2.5 border-b border-[#262D3B] bg-[#0F131A] shrink-0">
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#090B0E] border border-[#242B38]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#090B0E] border border-[#242B38]">
               <button
                 type="button"
                 onClick={() => handleSwitchStudioMode('cad')}
@@ -900,6 +959,18 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
               >
                 <Columns2 className="w-3.5 h-3.5 shrink-0" />
                 Bandejas
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchStudioMode('can-dispenser')}
+                className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  studioMode === 'can-dispenser'
+                    ? 'bg-[#1E2532] text-amber-400 font-semibold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <CupSoda className="w-3.5 h-3.5 shrink-0" />
+                2 Latas
               </button>
             </div>
           </div>
@@ -943,7 +1014,7 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
               onChangeAxisMm={handleChangeAxisMm}
               onResetDimensions={handleResetDimensions}
             />
-          ) : (
+          ) : studioMode === 'tray' ? (
             <TrayGeneratorPanel
               config={trayConfig}
               onChangeConfig={setTrayConfig}
@@ -957,6 +1028,17 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
               onExportTraySTL={handleExportTrayOnlySTL}
               onExportStandSTL={handleExportStandOnlySTL}
               onExportLidSTL={handleExportLidOnlySTL}
+            />
+          ) : (
+            <CanDispenserPanel
+              config={canDispenserConfig}
+              onChangeConfig={setCanDispenserConfig}
+              triangleCount={triangleCount}
+              fdmReport={canFdmReport}
+              barrelSpec={canBarrelSpec}
+              nozzleDiameter={slicerConfig.nozzleDiameter}
+              printerMaxZMm={printer.volumeMm.y}
+              onExportSTL={handleExportSTL}
             />
           )}
         </aside>
