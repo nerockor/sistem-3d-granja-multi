@@ -193,6 +193,72 @@ function getNormalizedPawPoints(denseN: number): Array<{ x: number; z: number }>
   return normalized;
 }
 
+function evaluateCloudSdf(x: number, z: number): number {
+  const core = Math.hypot(x / 0.78, z / 0.44) - 0.76;
+  const puffs = [
+    Math.hypot(x - 0.0, z + 0.36) - 0.39,
+    Math.hypot(x - 0.0, z - 0.36) - 0.39,
+    Math.hypot(x + 0.54, z + 0.3) - 0.35,
+    Math.hypot(x - 0.54, z + 0.3) - 0.35,
+    Math.hypot(x + 0.54, z - 0.3) - 0.35,
+    Math.hypot(x - 0.54, z - 0.3) - 0.35,
+    Math.hypot(x + 0.88, z - 0.0) - 0.33,
+    Math.hypot(x - 0.88, z - 0.0) - 0.33,
+  ];
+  let d = core;
+  for (const p of puffs) d = sminPoly(d, p, 0.075);
+  return d;
+}
+
+let cachedNormalizedCloudPts: Array<{ x: number; z: number }> | null = null;
+
+/**
+ * Returns a cached 2048-point normalized [-1, 1] strictly star-shaped 8-lobe Cumulus Cloud
+ * contour (CW from +Y) for instant 60fps parametric updates.
+ */
+function getNormalizedCloudPoints(denseN: number): Array<{ x: number; z: number }> {
+  if (cachedNormalizedCloudPts && cachedNormalizedCloudPts.length === denseN) {
+    return cachedNormalizedCloudPts;
+  }
+  const raw: Array<{ x: number; z: number }> = new Array(denseN);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < denseN; i++) {
+    const theta = (i / denseN) * Math.PI * 2;
+    const dx = Math.sin(theta);
+    const dz = -Math.cos(theta);
+    let lo = 0.05;
+    let hi = 1.8;
+    for (let it = 0; it < 22; it++) {
+      const mid = 0.5 * (lo + hi);
+      if (evaluateCloudSdf(dx * mid, dz * mid) < 0) lo = mid;
+      else hi = mid;
+    }
+    const r = 0.5 * (lo + hi);
+    const x = dx * r;
+    const z = dz * r;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+    raw[i] = { x, z };
+  }
+
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const invHalfW = 2 / Math.max(1e-5, maxX - minX);
+  const invHalfZ = 2 / Math.max(1e-5, maxZ - minZ);
+  const normalized = raw.map((p) => ({
+    x: (p.x - cx) * invHalfW,
+    z: (p.z - cz) * invHalfZ,
+  }));
+  cachedNormalizedCloudPts = normalized;
+  return normalized;
+}
+
 function wrapAngle2Pi(angle: number): number {
   const twoPi = Math.PI * 2;
   return ((angle % twoPi) + twoPi) % twoPi;
@@ -252,6 +318,11 @@ function sampleShapePerimeter(
     const unitPaw = getNormalizedPawPoints(DENSE_N);
     for (let i = 0; i < DENSE_N; i++) {
       densePts.push({ x: unitPaw[i].x * rx, z: unitPaw[i].z * rz });
+    }
+  } else if (shape === 'cloud') {
+    const unitCloud = getNormalizedCloudPoints(DENSE_N);
+    for (let i = 0; i < DENSE_N; i++) {
+      densePts.push({ x: unitCloud[i].x * rx, z: unitCloud[i].z * rz });
     }
   } else {
     const r = computeCornerRadius(shape, rx, rz, minCornerRadiusMm, tightCorner);
@@ -471,6 +542,13 @@ function resolvePatternMeshResolution(
     const U = Math.max(200, Math.min(288, lobeCount * 20));
     const V = 34;
     return { U, V, cols: lobeCount, vReps: 1 };
+  }
+
+  if (pattern === 'puffy-cloud') {
+    const puffCols = Math.max(6, Math.min(14, Math.round(density)));
+    const U = Math.max(200, Math.min(288, puffCols * 24));
+    const V = 36;
+    return { U, V, cols: puffCols, vReps: 2 };
   }
 
   if (pattern === 'quilted') {
@@ -830,6 +908,65 @@ function evaluateQuiltedOffsetMm(
   return val * depthMm * env;
 }
 
+/**
+ * Evaluates a full vertical column of 2-tier staggered plush volumetric cloud puffs
+ * ('puffy-cloud') with a strict upward Lipschitz FDM slope limiter (<= 42° overhang -> 0% supports!)
+ * and concave valley self-intersection cap.
+ */
+function buildPuffyCloudColumnOffsets(
+  sAligned: number,
+  outerWallTopH: number,
+  V: number,
+  puffCols: number,
+  maxPuffDepthMm: number,
+  safeOutwardCapMm: number
+): Float64Array {
+  const offsets = new Float64Array(V + 1);
+  const localDepth = Math.max(0.8, Math.min(maxPuffDepthMm, safeOutwardCapMm));
+  const cols = Math.max(6, Math.min(14, Math.round(puffCols)));
+
+  // Horizontal pillow lobes: Tier 1 and Tier 2 staggered by half a puff (+PI) like real cumulus clouds
+  const u1 = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * cols * sAligned), 0.72);
+  const u2 = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * cols * sAligned + Math.PI), 0.72);
+  const kBlend = localDepth * 0.24;
+
+  for (let vIdx = 0; vIdx <= V; vIdx++) {
+    const v = vIdx / V;
+    if (vIdx === 0 || vIdx === V) {
+      offsets[vIdx] = 0;
+      continue;
+    }
+
+    // Tier 1: Plump lower cumulus belly (v in [0, 0.66])
+    const t1 = v / 0.66;
+    const bell1 = t1 < 1 ? Math.pow(Math.sin(Math.PI * t1), 0.65) : 0;
+    const puff1 = localDepth * (0.42 + 0.58 * u1) * bell1;
+
+    // Tier 2: Upper staggered cloud domes crowning into the top rim (v in [0.34, 1.0])
+    const t2 = (v - 0.34) / 0.66;
+    const bell2 = t2 > 0 && t2 < 1 ? Math.pow(Math.sin(Math.PI * t2), 0.7) : 0;
+    const puff2 = localDepth * 0.74 * (0.36 + 0.64 * u2) * bell2;
+
+    // Smooth-max union for plush overlapping sphere valleys
+    const h = Math.max(kBlend - Math.abs(puff1 - puff2), 0) / Math.max(1e-5, kBlend);
+    const raw = Math.min(safeOutwardCapMm, Math.max(puff1, puff2) + h * h * kBlend * 0.25);
+    offsets[vIdx] = raw;
+  }
+
+  // Upward Lipschitz FDM overhang limiter: dr/dy <= 0.88 (<= 41.3° overhang EVERYWHERE -> 0% supports!)
+  const dy = outerWallTopH / V;
+  const maxStep = dy * 0.88;
+  for (let vIdx = 1; vIdx <= V; vIdx++) {
+    const cap = offsets[vIdx - 1] + maxStep;
+    if (offsets[vIdx] > cap) {
+      offsets[vIdx] = cap;
+    }
+  }
+  offsets[V] = 0;
+
+  return offsets;
+}
+
 function evaluateOuterPatternOffset(
   pattern: TrayPattern,
   s: number,
@@ -963,7 +1100,7 @@ function innerHalfSpanXAtZ(
   if (shape === 'circular') {
     return Math.sqrt(Math.max(0, innerHalfW * innerHalfW - az * az));
   }
-  if (shape === 'oval' || shape === 'heart' || shape === 'paw') {
+  if (shape === 'oval' || shape === 'heart' || shape === 'paw' || shape === 'cloud') {
     const ratio = az / innerHalfL;
     return innerHalfW * Math.sqrt(Math.max(0, 1 - ratio * ratio));
   }
@@ -1036,6 +1173,7 @@ interface ResolvedFdmTrayParams {
   rimSamples: RimProfileSample[];
   effPatternDepth: number;
   effMeltSpreadMm: number;
+  effPuffyCloudDepthMm: number;
   effDivX: number;
   effDivZ: number;
   effDivT: number;
@@ -1308,6 +1446,7 @@ function resolveFdmSafeTrayParams(
   }
   let effPatternDepth = Math.min(Math.max(0.4, config.patternDepthMm), maxPrintableRelief);
   let effMeltSpreadMm = Math.max(4, Math.min(20, config.meltSpreadMm ?? 13));
+  let effPuffyCloudDepthMm = Math.max(3, Math.min(14, config.puffyCloudDepthMm ?? 8.5));
 
   if (config.pattern === 'melt') {
     const maxBedSpread = Math.max(
@@ -1321,6 +1460,18 @@ function resolveFdmSafeTrayParams(
       );
     }
     effPatternDepth = effMeltSpreadMm;
+  } else if (config.pattern === 'puffy-cloud') {
+    const maxBedPuff = Math.max(
+      3,
+      Math.floor((maxBedSizeMm - Math.max(config.widthMm, effLengthMm)) * 0.5)
+    );
+    if (effPuffyCloudDepthMm > maxBedPuff + 0.25) {
+      effPuffyCloudDepthMm = maxBedPuff;
+      warnings.push(
+        `Volumen mullido acotado a ${effPuffyCloudDepthMm.toFixed(1)} mm para respetar el área de cama (${maxBedSizeMm} mm).`
+      );
+    }
+    effPatternDepth = effPuffyCloudDepthMm;
   } else if (config.pattern !== 'text' && config.patternDepthMm > maxPrintableRelief + 0.05) {
     warnings.push(
       config.pattern === 'pillars'
@@ -1342,6 +1493,7 @@ function resolveFdmSafeTrayParams(
     rimSamples,
     effPatternDepth,
     effMeltSpreadMm,
+    effPuffyCloudDepthMm,
     effDivX,
     effDivZ,
     effDivT,
@@ -1852,7 +2004,7 @@ function appendZeroCsgDividedInterior(
   }
 
   const distToOuterWall = (x: number, z: number): number => {
-    if (config.shape === 'heart' || config.shape === 'paw') {
+    if (config.shape === 'heart' || config.shape === 'paw' || config.shape === 'cloud') {
       return pointToLoopDistance(x, z, basePoly);
     }
     return distanceToInnerBoundary(config.shape, innerHalfW, innerHalfL, innerCornerR, x, z);
@@ -2718,6 +2870,7 @@ function buildWatertightTrayAndCavity(
     rimSamples,
     effPatternDepth,
     effMeltSpreadMm,
+    effPuffyCloudDepthMm,
   } = fdm;
   const hasDividers = config.divisionStyle === 'radial' || fdm.effDivX * fdm.effDivZ > 1;
   const cornerRadiusMm = computeCornerRadius(
@@ -2741,6 +2894,7 @@ function buildWatertightTrayAndCavity(
 
   const isPillars = config.pattern === 'pillars';
   const isMelt = config.pattern === 'melt';
+  const isPuffyCloud = config.pattern === 'puffy-cloud';
   const isQuilted = config.pattern === 'quilted';
   // For advected S-curve pillars, sample a dense 1024-pt table so curved corners stay silky smooth
   const {
@@ -2800,7 +2954,11 @@ function buildWatertightTrayAndCavity(
   const segsPerPillar = Math.max(2, Math.round(U / Math.max(1, cols)));
   const pillarTopArchs = isPillars ? new Float64Array(U) : null;
   const pillarCleftDips = isPillars ? new Float64Array(U) : null;
-  const meltSafeCaps = isMelt ? computeSafeOutwardLimits(topPerimeter, effMeltSpreadMm) : null;
+  const meltSafeCaps = isMelt
+    ? computeSafeOutwardLimits(topPerimeter, effMeltSpreadMm)
+    : isPuffyCloud
+    ? computeSafeOutwardLimits(topPerimeter, effPuffyCloudDepthMm)
+    : null;
   const meltSeedRad = ((config.meltSeedDeg ?? 18) * Math.PI) / 180;
   const meltHeightRatio = Math.max(0.35, Math.min(0.95, config.meltHeightRatio ?? 0.8));
 
@@ -2819,6 +2977,18 @@ function buildWatertightTrayAndCavity(
       pillarCleftDips[u] = cleftDipMm;
       outerWallTopH = Math.max(4, H_u - rimDropOut - cleftDipMm * (1 - fixedPillarArch));
     }
+
+    const puffyOffsets =
+      isPuffyCloud && meltSafeCaps
+        ? buildPuffyCloudColumnOffsets(
+            topPerimeter[u].sAligned,
+            outerWallTopH,
+            V,
+            cols,
+            effPuffyCloudDepthMm,
+            meltSafeCaps[u]
+          )
+        : null;
 
     const colX: number[] = [];
     const colY: number[] = [];
@@ -2859,6 +3029,12 @@ function buildWatertightTrayAndCavity(
         colX.push(p.x + p.nx * radialOffsetMm);
         colZ.push(p.z + p.nz * radialOffsetMm);
         colY.push(yVal);
+      } else if (isPuffyCloud && puffyOffsets) {
+        const p = topPerimeter[u];
+        const radialOffsetMm = puffyOffsets[vIdx];
+        colX.push(p.x + p.nx * radialOffsetMm);
+        colZ.push(p.z + p.nz * radialOffsetMm);
+        colY.push(v * outerWallTopH);
       } else if (isQuilted) {
         const p = topPerimeter[u];
         const yVal = v * outerWallTopH;

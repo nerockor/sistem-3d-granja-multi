@@ -724,7 +724,9 @@ export function buildParametricLidGeometry(input: LidBuildInput): LidBuildOutput
   // Determine natural long axis for linear slot / bar knob
   const effL = config.shape === 'circular' ? config.widthMm : config.lengthMm;
   const alongX =
-    config.shape === 'heart' || config.shape === 'paw' ? true : config.widthMm >= effL * 0.92;
+    config.shape === 'heart' || config.shape === 'paw' || config.shape === 'cloud'
+      ? true
+      : config.widthMm >= effL * 0.92;
 
   // 2. Top & bottom faces (+ optional linear tissue/paper slot hole!)
   if (config.lidStyle === 'slot') {

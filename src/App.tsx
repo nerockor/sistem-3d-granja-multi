@@ -45,12 +45,14 @@ const TRAY_SHAPE_LABELS: Record<TrayConfig['shape'], string> = {
   rectangular: 'Rectangular',
   heart: 'Corazón',
   paw: 'Pata de Gato',
+  cloud: 'Nube',
 };
 
 const TRAY_PATTERN_LABELS: Record<TrayConfig['pattern'], string> = {
   pleated: 'Plisado Fino',
   pillars: 'Cilindros Cerámicos',
   melt: 'Efecto Derretido',
+  'puffy-cloud': 'Nube Mullida 3D',
   quilted: 'Acolchado / Capitoné',
   text: 'Letras 3D',
   knit: 'Punto de Tejido',
@@ -180,6 +182,7 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
     meltSpreadMm: 13,
     meltHeightRatio: 0.8,
     meltSeedDeg: 18,
+    puffyCloudDepthMm: 8.5,
     quiltStyle: 'diamond',
     quiltAccent: 'front-bow',
     textSides: {

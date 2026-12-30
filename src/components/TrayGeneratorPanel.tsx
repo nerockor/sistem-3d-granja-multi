@@ -2,6 +2,7 @@ import React from 'react';
 import {
   CheckCircle2,
   Circle,
+  Cloud,
   Columns2,
   Disc,
   Download,
@@ -119,6 +120,7 @@ const SHAPE_OPTIONS: Array<{ id: TrayShape; label: string; icon: React.ReactNode
   { id: 'rectangular', label: 'Rectangular', icon: <RectangleHorizontal className="w-3.5 h-3.5 shrink-0" /> },
   { id: 'heart', label: 'Corazón', icon: <Heart className="w-3.5 h-3.5 shrink-0" /> },
   { id: 'paw', label: 'Pata de Gato', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
+  { id: 'cloud', label: 'Nube', icon: <Cloud className="w-3.5 h-3.5 shrink-0" /> },
 ];
 
 const PATTERN_OPTIONS: Array<{
@@ -130,6 +132,7 @@ const PATTERN_OPTIONS: Array<{
   { id: 'pleated', label: 'Líneas Verticales Finas', desc: 'Plisado delicado 0.8–1.5 mm', defaultDepthMm: 1.1 },
   { id: 'pillars', label: 'Cilindros Cerámicos', desc: 'Columnas completas + curva S', defaultDepthMm: 3.0 },
   { id: 'melt', label: 'Efecto Derretido', desc: 'Charco orgánico base (0% sop.)', defaultDepthMm: 13.0 },
+  { id: 'puffy-cloud', label: 'Nube Mullida 3D', desc: 'Doble nivel cúmulo (≤42° FDM)', defaultDepthMm: 8.5 },
   { id: 'quilted', label: 'Acolchado / Capitoné', desc: 'Romboidal o almohadón + moño', defaultDepthMm: 2.2 },
   { id: 'text', label: 'Letras en Relieve 3D', desc: 'Texto personalizable (4 lados)', defaultDepthMm: 2.8 },
   { id: 'knit', label: 'Punto de Tejido', desc: 'Espiga suave entrelazada', defaultDepthMm: 1.8 },
@@ -426,6 +429,35 @@ const TRAY_PRESETS: Array<{ label: string; patch: Partial<TrayConfig> }> = [
       modularStandEnabled: false,
     },
   },
+  {
+    label: 'Nube Mullida 3D',
+    patch: {
+      shape: 'cloud',
+      widthMm: 174,
+      lengthMm: 112,
+      heightMm: 58,
+      wallThicknessMm: 5.0,
+      bottomThicknessMm: 4.5,
+      rimProfile: 'rounded',
+      rimRoundness: 1.0,
+      pattern: 'puffy-cloud',
+      patternDensity: 8,
+      puffyCloudDepthMm: 8.5,
+      interior: 'straight',
+      divisionStyle: 'grid',
+      divisionsX: 1,
+      divisionsZ: 1,
+      gridSplitX: 0.5,
+      gridSplitZ: 0.5,
+      grid2x2Layout: 'cross',
+      variableHeightEnabled: true,
+      rimCurveStyle: 'symmetric',
+      rimAmplitudeMm: 16,
+      rimWaveCount: 1,
+      rimPhaseDeg: 0,
+      modularStandEnabled: false,
+    },
+  },
 ];
 
 export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
@@ -455,7 +487,9 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
       const nextShape = value as TrayShape;
       const nextPattern: TrayPattern =
         nextShape !== 'rectangular' && config.pattern === 'text'
-          ? nextShape === 'heart' || nextShape === 'paw'
+          ? nextShape === 'cloud'
+            ? 'puffy-cloud'
+            : nextShape === 'heart' || nextShape === 'paw'
             ? 'pillars'
             : 'pleated'
           : config.pattern;
@@ -490,6 +524,18 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
         });
         return;
       }
+      if (nextPattern === 'puffy-cloud') {
+        const nextPuffs =
+          config.patternDensity >= 6 && config.patternDensity <= 14
+            ? config.patternDensity
+            : 8;
+        onChangeConfig({
+          ...config,
+          pattern: 'puffy-cloud',
+          patternDensity: nextPuffs,
+        });
+        return;
+      }
       if (nextPattern === 'quilted') {
         const nextCells =
           config.patternDensity >= 10 && config.patternDensity <= 32
@@ -505,7 +551,7 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
       }
       const meta = PATTERN_OPTIONS.find((p) => p.id === nextPattern);
       const nextDensity =
-        config.pattern === 'melt' && config.patternDensity < 14
+        (config.pattern === 'melt' || config.pattern === 'puffy-cloud') && config.patternDensity < 14
           ? 24
           : config.patternDensity;
       const nextDepth =
@@ -572,6 +618,8 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
                 type="button"
                 onClick={() => update('shape', opt.id)}
                 className={`inline-flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-medium text-left leading-tight transition-colors cursor-pointer ${
+                  opt.id === 'cloud' ? 'col-span-2' : ''
+                } ${
                   active
                     ? 'bg-[#1D2432] border-amber-500/70 text-amber-400'
                     : 'bg-[#0E1117] border-[#242B38] text-slate-300 hover:border-slate-500 hover:text-white'
@@ -579,6 +627,11 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
               >
                 {opt.icon}
                 <span>{opt.label}</span>
+                {opt.id === 'cloud' && (
+                  <span className="ml-auto text-[10px] font-normal text-slate-400">
+                    8 lóbulos cúmulo · ideal con Nube Mullida 3D
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1281,6 +1334,59 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
                 />
               </div>
             </div>
+          </div>
+        ) : config.pattern === 'puffy-cloud' ? (
+          <div className="p-3 rounded-lg bg-[#0E1117] border border-amber-500/35 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-amber-400">
+                Volumen Nube Mullida 3D (2 niveles)
+              </span>
+              <span className="text-[10px] font-mono text-emerald-400">
+                ≤42° FDM · 0% sop.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Volumen abombado</span>
+                  <span className="font-mono text-amber-400 font-semibold tabular-nums">
+                    +{config.puffyCloudDepthMm.toFixed(1)} mm
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={3}
+                  max={14}
+                  step={0.5}
+                  value={config.puffyCloudDepthMm}
+                  onChange={(e) => update('puffyCloudDepthMm', parseFloat(e.target.value))}
+                  className="w-full cad-slider"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Lóbulos por nivel</span>
+                  <span className="font-mono text-slate-200 font-semibold tabular-nums">
+                    {Math.max(6, Math.min(14, config.patternDensity))}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={6}
+                  max={14}
+                  step={1}
+                  value={Math.max(6, Math.min(14, config.patternDensity))}
+                  onChange={(e) => update('patternDensity', parseInt(e.target.value, 10))}
+                  className="w-full cad-slider"
+                />
+              </div>
+            </div>
+
+            <p className="text-[10px] text-slate-400 leading-tight">
+              Doble fila escalonada de lóbulos esféricos con limitador automático de voladizo ≤42° para imprimir sin soportes.
+            </p>
           </div>
         ) : config.pattern === 'quilted' ? (
           <div className="p-3 rounded-lg bg-[#0E1117] border border-amber-500/35 space-y-2.5">

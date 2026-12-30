@@ -89,7 +89,7 @@ export interface PromptPreset {
 
 export type StudioMode = 'cad' | 'topo' | 'tray';
 
-export type TrayShape = 'circular' | 'oval' | 'capsule' | 'rectangular' | 'heart' | 'paw';
+export type TrayShape = 'circular' | 'oval' | 'capsule' | 'rectangular' | 'heart' | 'paw' | 'cloud';
 
 export type TrayDivisionStyle = 'grid' | 'radial';
 
@@ -99,6 +99,7 @@ export type TrayPattern =
   | 'pleated'
   | 'pillars'
   | 'melt'
+  | 'puffy-cloud'
   | 'quilted'
   | 'text'
   | 'knit'
@@ -168,6 +169,7 @@ export interface TrayConfig {
   meltSpreadMm: number; // 4 .. 20 mm organic puddle flare at print bed for 'melt'
   meltHeightRatio: number; // 0.35 .. 0.95 height fraction reached by liquid wall folds
   meltSeedDeg: number; // 0 .. 360 deg phase shift for irregular melted lobes
+  puffyCloudDepthMm: number; // 3 .. 14 mm 2-tier volumetric cloud puff swell (strictly <= 44° FDM)
   quiltStyle: TrayQuiltStyle; // 'diamond' (45° romboidal) | 'tufted' (almohadón ortogonal)
   quiltAccent: TrayQuiltAccent; // 'none' | 'buttons' | 'front-bow' | 'grid-bows'
   textSides: Record<TrayTextSideId, TrayTextSideConfig>;
