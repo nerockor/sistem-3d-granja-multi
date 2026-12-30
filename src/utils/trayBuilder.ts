@@ -1437,12 +1437,13 @@ function clipConvexPolygonByHalfPlane(
     }
   }
 
-  // Deduplicate near-identical consecutive vertices
+  // Deduplicate near-identical consecutive vertices (< 0.08 mm prevents Float32 collapse on inner concave rings)
+  const MIN_SEG_MM = 0.08;
   const cleaned: ClippedPolyVertex[] = [];
   for (let i = 0; i < out.length; i++) {
     const a = out[i];
     const prev = cleaned[cleaned.length - 1];
-    if (!prev || Math.hypot(a.x - prev.x, a.z - prev.z) > 1e-3) {
+    if (!prev || Math.hypot(a.x - prev.x, a.z - prev.z) > MIN_SEG_MM) {
       cleaned.push(a);
     }
   }
@@ -1451,7 +1452,7 @@ function clipConvexPolygonByHalfPlane(
     Math.hypot(
       cleaned[0].x - cleaned[cleaned.length - 1].x,
       cleaned[0].z - cleaned[cleaned.length - 1].z
-    ) <= 1e-3
+    ) <= MIN_SEG_MM
   ) {
     cleaned.pop();
   }
@@ -2150,50 +2151,105 @@ function appendZeroCsgDividedInterior(
       });
     }
   } else {
-    // GRID LAYOUT: X × Z rectangular divider grid
+    // GRID LAYOUT: X × Z rectangular divider grid (with optional off-center & T-layouts ONLY when divX <= 2 && divZ <= 2)
+    const isFlexible2x2 = divX <= 2 && divZ <= 2 && (divX === 2 || divZ === 2);
+    const MIN_FLEX_CELL_MM = 14.0;
+
     const xDivCenters: number[] = [];
-    for (let i = 1; i < divX; i++) {
-      xDivCenters.push(-innerHalfW + (innerW * i) / divX);
+    if (isFlexible2x2 && divX === 2) {
+      const splitX = Math.max(0.22, Math.min(0.78, config.gridSplitX ?? 0.5));
+      const rawX = -innerHalfW + innerW * splitX;
+      const maxCurvedX =
+        config.shape === 'rectangular'
+          ? innerHalfW
+          : config.shape === 'capsule'
+          ? innerHalfW * 0.72
+          : innerHalfW * 0.56;
+      const limitX = Math.max(0, Math.min(maxCurvedX, innerHalfW - MIN_FLEX_CELL_MM - halfDivT));
+      xDivCenters.push(Math.max(-limitX, Math.min(limitX, rawX)));
+    } else {
+      for (let i = 1; i < divX; i++) {
+        xDivCenters.push(-innerHalfW + (innerW * i) / divX);
+      }
     }
+
     const zDivCenters: number[] = [];
-    for (let j = 1; j < divZ; j++) {
-      let zPos = -innerHalfL + (innerL * j) / divZ;
-      // On heart/paw shapes, keep horizontal dividers safely below the top concave valleys so cells stay connected
+    if (isFlexible2x2 && divZ === 2) {
+      const splitZ = Math.max(0.22, Math.min(0.78, config.gridSplitZ ?? 0.5));
+      const rawZ = -innerHalfL + innerL * splitZ;
+      const maxCurvedZ = config.shape === 'rectangular' ? innerHalfL : innerHalfL * 0.56;
+      const limitZ = Math.max(0, Math.min(maxCurvedZ, innerHalfL - MIN_FLEX_CELL_MM - halfDivT));
+      let zPos = Math.max(-limitZ, Math.min(limitZ, rawZ));
       if (config.shape === 'heart' || config.shape === 'paw') {
         const cleftHit = intersectOffsetRayWithLoop(0, 0, 0, -1, basePoly);
         const safetyMargin = config.shape === 'paw' ? 14 : 10;
         const minSafeZ = cleftHit ? -cleftHit.dist + safetyMargin : -innerHalfL * 0.35;
-        zPos = Math.max(minSafeZ, zPos);
+        zPos = Math.max(minSafeZ, Math.min(limitZ, zPos));
       }
       zDivCenters.push(zPos);
+    } else {
+      for (let j = 1; j < divZ; j++) {
+        let zPos = -innerHalfL + (innerL * j) / divZ;
+        // On heart/paw shapes, keep horizontal dividers safely below the top concave valleys so cells stay connected
+        if (config.shape === 'heart' || config.shape === 'paw') {
+          const cleftHit = intersectOffsetRayWithLoop(0, 0, 0, -1, basePoly);
+          const safetyMargin = config.shape === 'paw' ? 14 : 10;
+          const minSafeZ = cleftHit ? -cleftHit.dist + safetyMargin : -innerHalfL * 0.35;
+          zPos = Math.max(minSafeZ, zPos);
+        }
+        zDivCenters.push(zPos);
+      }
     }
 
-    for (let ix = 0; ix < divX; ix++) {
-      for (let iz = 0; iz < divZ; iz++) {
-        let poly: ClippedPolyVertex[] = basePoly;
+    const clipAndRegisterCell = (
+      xMin: number | null,
+      xMax: number | null,
+      zMin: number | null,
+      zMax: number | null
+    ) => {
+      let poly: ClippedPolyVertex[] = basePoly;
+      if (xMin !== null) poly = clipConvexPolygonByHalfPlane(poly, 1, 0, xMin, -1, 0);
+      if (xMax !== null) poly = clipConvexPolygonByHalfPlane(poly, -1, 0, -xMax, 1, 0);
+      if (zMin !== null) poly = clipConvexPolygonByHalfPlane(poly, 0, 1, zMin, 0, -1);
+      if (zMax !== null) poly = clipConvexPolygonByHalfPlane(poly, 0, -1, -zMax, 0, 1);
+      if (poly.length < 3) return;
+      const stats = computePolygonAreaAndCentroid(poly);
+      if (Math.abs(stats.signedArea) < 28 || stats.minHalfSpan < 2.2) return;
+      registerCompartmentPolygon(poly, false);
+    };
 
-        if (ix > 0) {
-          const xMin = xDivCenters[ix - 1] + halfDivT;
-          poly = clipConvexPolygonByHalfPlane(poly, 1, 0, xMin, -1, 0);
+    const layout2x2 = config.grid2x2Layout || 'cross';
+    if (divX === 2 && divZ === 2 && layout2x2 !== 'cross') {
+      const xCut = xDivCenters[0];
+      const zCut = zDivCenters[0];
+      if (layout2x2 === 'left-full') {
+        clipAndRegisterCell(null, xCut - halfDivT, null, null);
+        clipAndRegisterCell(xCut + halfDivT, null, null, zCut - halfDivT);
+        clipAndRegisterCell(xCut + halfDivT, null, zCut + halfDivT, null);
+      } else if (layout2x2 === 'right-full') {
+        clipAndRegisterCell(xCut + halfDivT, null, null, null);
+        clipAndRegisterCell(null, xCut - halfDivT, null, zCut - halfDivT);
+        clipAndRegisterCell(null, xCut - halfDivT, zCut + halfDivT, null);
+      } else if (layout2x2 === 'top-full') {
+        clipAndRegisterCell(null, null, null, zCut - halfDivT);
+        clipAndRegisterCell(null, xCut - halfDivT, zCut + halfDivT, null);
+        clipAndRegisterCell(xCut + halfDivT, null, zCut + halfDivT, null);
+      } else {
+        // 'bottom-full'
+        clipAndRegisterCell(null, null, zCut + halfDivT, null);
+        clipAndRegisterCell(null, xCut - halfDivT, null, zCut - halfDivT);
+        clipAndRegisterCell(xCut + halfDivT, null, null, zCut - halfDivT);
+      }
+    } else {
+      for (let ix = 0; ix < divX; ix++) {
+        for (let iz = 0; iz < divZ; iz++) {
+          clipAndRegisterCell(
+            ix > 0 ? xDivCenters[ix - 1] + halfDivT : null,
+            ix < divX - 1 ? xDivCenters[ix] - halfDivT : null,
+            iz > 0 ? zDivCenters[iz - 1] + halfDivT : null,
+            iz < divZ - 1 ? zDivCenters[iz] - halfDivT : null
+          );
         }
-        if (ix < divX - 1) {
-          const xMax = xDivCenters[ix] - halfDivT;
-          poly = clipConvexPolygonByHalfPlane(poly, -1, 0, -xMax, 1, 0);
-        }
-        if (iz > 0) {
-          const zMin = zDivCenters[iz - 1] + halfDivT;
-          poly = clipConvexPolygonByHalfPlane(poly, 0, 1, zMin, 0, -1);
-        }
-        if (iz < divZ - 1) {
-          const zMax = zDivCenters[iz] - halfDivT;
-          poly = clipConvexPolygonByHalfPlane(poly, 0, -1, -zMax, 0, 1);
-        }
-
-        if (poly.length < 3) continue;
-        const stats = computePolygonAreaAndCentroid(poly);
-        if (Math.abs(stats.signedArea) < 28 || stats.minHalfSpan < 2.2) continue;
-
-        registerCompartmentPolygon(poly, false);
       }
     }
   }

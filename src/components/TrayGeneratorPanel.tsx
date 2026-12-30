@@ -20,6 +20,7 @@ import {
   TrayConfig,
   TrayDivisionStyle,
   TrayFdmReport,
+  TrayGrid2x2Layout,
   TrayInterior,
   TrayLidKnobStyle,
   TrayLidPlacement,
@@ -1788,52 +1789,162 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
           </div>
         ) : (
           /* Divisions X and Z (Sliders 1 to 10 -> up to 100 compartments) */
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300 font-medium">Columnas (X)</span>
-                <span className="font-mono text-amber-400 font-semibold tabular-nums">
-                  {config.divisionsX}
-                </span>
+          <div className="space-y-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300 font-medium">Columnas (X)</span>
+                  <span className="font-mono text-amber-400 font-semibold tabular-nums">
+                    {config.divisionsX}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={config.divisionsX}
+                  onChange={(e) => update('divisionsX', parseInt(e.target.value, 10))}
+                  className="w-full cad-slider"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-slate-500">
+                  <span>1</span>
+                  <span>5</span>
+                  <span>10</span>
+                </div>
               </div>
-              <input
-                type="range"
-                min={1}
-                max={10}
-                step={1}
-                value={config.divisionsX}
-                onChange={(e) => update('divisionsX', parseInt(e.target.value, 10))}
-                className="w-full cad-slider"
-              />
-              <div className="flex justify-between text-[9px] font-mono text-slate-500">
-                <span>1</span>
-                <span>5</span>
-                <span>10</span>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300 font-medium">Filas (Z)</span>
+                  <span className="font-mono text-sky-400 font-semibold tabular-nums">
+                    {config.divisionsZ}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={config.divisionsZ}
+                  onChange={(e) => update('divisionsZ', parseInt(e.target.value, 10))}
+                  className="w-full cad-slider"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-slate-500">
+                  <span>1</span>
+                  <span>5</span>
+                  <span>10</span>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-300 font-medium">Filas (Z)</span>
-                <span className="font-mono text-sky-400 font-semibold tabular-nums">
-                  {config.divisionsZ}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={10}
-                step={1}
-                value={config.divisionsZ}
-                onChange={(e) => update('divisionsZ', parseInt(e.target.value, 10))}
-                className="w-full cad-slider"
-              />
-              <div className="flex justify-between text-[9px] font-mono text-slate-500">
-                <span>1</span>
-                <span>5</span>
-                <span>10</span>
-              </div>
-            </div>
+            {/* Asymmetric wall positioning & T-layouts ONLY for 2x1, 1x2, or 2x2 */}
+            {config.divisionsX <= 2 &&
+              config.divisionsZ <= 2 &&
+              (config.divisionsX === 2 || config.divisionsZ === 2) && (
+                <div className="p-2.5 rounded-lg bg-[#0E1117] border border-amber-500/30 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-amber-400">
+                      Desplazar paredes (hasta 2×2)
+                    </span>
+                    {(Math.abs(config.gridSplitX - 0.5) > 0.005 ||
+                      Math.abs(config.gridSplitZ - 0.5) > 0.005 ||
+                      config.grid2x2Layout !== 'cross') && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeConfig({
+                            ...config,
+                            gridSplitX: 0.5,
+                            gridSplitZ: 0.5,
+                            grid2x2Layout: 'cross',
+                          })
+                        }
+                        className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
+                      >
+                        Centrar 50/50
+                      </button>
+                    )}
+                  </div>
+
+                  {config.divisionsX === 2 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-300">Pared vertical (Izq. / Der.)</span>
+                        <span className="font-mono text-amber-400 tabular-nums">
+                          {Math.round(config.gridSplitX * 100)}% /{' '}
+                          {100 - Math.round(config.gridSplitX * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.22}
+                        max={0.78}
+                        step={0.02}
+                        value={config.gridSplitX}
+                        onChange={(e) => update('gridSplitX', parseFloat(e.target.value))}
+                        className="w-full cad-slider"
+                      />
+                    </div>
+                  )}
+
+                  {config.divisionsZ === 2 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-300">Pared horizontal (Atrás / Frente)</span>
+                        <span className="font-mono text-sky-400 tabular-nums">
+                          {Math.round(config.gridSplitZ * 100)}% /{' '}
+                          {100 - Math.round(config.gridSplitZ * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.22}
+                        max={0.78}
+                        step={0.02}
+                        value={config.gridSplitZ}
+                        onChange={(e) => update('gridSplitZ', parseFloat(e.target.value))}
+                        className="w-full cad-slider"
+                      />
+                    </div>
+                  )}
+
+                  {config.divisionsX === 2 && config.divisionsZ === 2 && (
+                    <div className="space-y-1 pt-1 border-t border-[#202736]">
+                      <span className="block text-[10px] text-slate-400">
+                        Distribución asimétrica (2×2)
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'cross', label: 'Cruz (4)' },
+                            { id: 'left-full', label: 'Izq. larga' },
+                            { id: 'right-full', label: 'Der. larga' },
+                            { id: 'top-full', label: 'Atrás largo' },
+                            { id: 'bottom-full', label: 'Frente largo' },
+                          ] as Array<{ id: TrayGrid2x2Layout; label: string }>
+                        ).map((opt) => {
+                          const active = config.grid2x2Layout === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => update('grid2x2Layout', opt.id)}
+                              className={`py-1 px-1.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#1D2432] border-amber-500/70 text-amber-400 font-semibold'
+                                  : 'bg-[#141923] border-[#242B38] text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
           </div>
         )}
 

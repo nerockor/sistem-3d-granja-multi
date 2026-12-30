@@ -93,6 +93,8 @@ export type TrayShape = 'circular' | 'oval' | 'capsule' | 'rectangular' | 'heart
 
 export type TrayDivisionStyle = 'grid' | 'radial';
 
+export type TrayGrid2x2Layout = 'cross' | 'left-full' | 'right-full' | 'top-full' | 'bottom-full';
+
 export type TrayPattern =
   | 'pleated'
   | 'pillars'
@@ -179,6 +181,9 @@ export interface TrayConfig {
   divisionStyle: TrayDivisionStyle;
   divisionsX: number;
   divisionsZ: number;
+  gridSplitX: number; // 0.22 .. 0.78 off-center X wall position (active only when divX === 2 && divZ <= 2)
+  gridSplitZ: number; // 0.22 .. 0.78 off-center Z wall position (active only when divZ === 2 && divX <= 2)
+  grid2x2Layout: TrayGrid2x2Layout; // 'cross' (4 cells) or T-layouts (3 asymmetric cells) for 2x2 only
   centerCircleDiameterMm: number;
   radialSpokeCount: number; // 2..6 radial compartments around center circle
   radialRotationDeg: number; // 0..360 deg (0° puts first spoke at -Z heart cleft)
