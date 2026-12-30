@@ -96,8 +96,13 @@ export const CanDispenserPanel: React.FC<CanDispenserPanelProps> = ({
       canDiameterMm: preset.diameterMm,
       canHeightMm: preset.heightMm,
       topExposeMm: preset.topExposeMm,
+      midSupportHeightMm: Math.round(preset.heightMm + 11),
     });
   };
+
+  const recommendedMidHeightMm = Math.round(config.canHeightMm + 11);
+  const midMinH = fdmReport?.midSupportMinHeightMm ?? 68;
+  const midMaxH = fdmReport?.midSupportMaxHeightMm ?? 190;
 
   return (
     <div className="flex-1 flex flex-col overflow-y-auto cad-scroll">
@@ -447,6 +452,107 @@ export const CanDispenserPanel: React.FC<CanDispenserPanelProps> = ({
             </div>
           </div>
 
+          {/* Section 3B: Apoyo Intermedio (Reparto de peso 50/50 para lata superior) */}
+          <div className="p-4 border-b border-[#262D3B] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <span className="block text-xs font-semibold text-slate-200">
+                  Apoyo intermedio (reparto 50/50)
+                </span>
+                <span className="block text-[10px] text-slate-400 leading-tight">
+                  Sostiene la lata superior a media altura para aliviar las pestañas inferiores
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => update('midSupportEnabled', !config.midSupportEnabled)}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 ${
+                  config.midSupportEnabled
+                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                    : 'bg-[#0E1117] border-[#262D3B] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {config.midSupportEnabled ? 'Activo' : 'Desactivado'}
+              </button>
+            </div>
+
+            {config.midSupportEnabled && (
+              <div className="space-y-3 pt-1">
+                {/* Altura ajustable de pestañas intermedias */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-emerald-400 font-medium">
+                      Altura de apoyo (desde base)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => update('midSupportHeightMm', recommendedMidHeightMm)}
+                        className="px-1.5 py-0.5 rounded bg-[#1A2130] hover:bg-[#232D42] border border-[#2C3649] text-[10px] font-mono text-amber-300 transition-colors cursor-pointer"
+                        title={`Ajustar automáticamente a 1 lata (${recommendedMidHeightMm} mm)`}
+                      >
+                        Auto ({recommendedMidHeightMm} mm)
+                      </button>
+                      <input
+                        type="number"
+                        min={midMinH}
+                        max={midMaxH}
+                        step={1}
+                        value={config.midSupportHeightMm}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v)) {
+                            update('midSupportHeightMm', Math.max(midMinH, Math.min(midMaxH, v)));
+                          }
+                        }}
+                        className="w-16 text-right font-mono text-xs tabular-nums bg-[#0E1117] border border-[#262D3B] rounded px-1.5 py-0.5 text-slate-100 focus:outline-none focus:border-emerald-500"
+                      />
+                      <span className="text-[10px] font-mono text-slate-500">mm</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={midMinH}
+                    max={midMaxH}
+                    step={1}
+                    value={Math.max(midMinH, Math.min(midMaxH, config.midSupportHeightMm))}
+                    onChange={(e) => update('midSupportHeightMm', parseInt(e.target.value, 10))}
+                    className="w-full cad-slider"
+                  />
+                  <div className="flex justify-between text-[9px] font-mono text-slate-500">
+                    <span>Mín {midMinH} mm</span>
+                    <span>1 lata ≈ {recommendedMidHeightMm} mm</span>
+                    <span>Máx {midMaxH} mm</span>
+                  </div>
+                </div>
+
+                {/* Saliente / Tensión intermedia */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300">Saliente / agarre intermedio</span>
+                    <span className="font-mono text-emerald-400 font-semibold tabular-nums">
+                      {config.midRetentionMm.toFixed(1)} mm
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.4}
+                    step={0.1}
+                    value={config.midRetentionMm}
+                    onChange={(e) => update('midRetentionMm', parseFloat(e.target.value))}
+                    className="w-full cad-slider"
+                  />
+                  <div className="flex justify-between text-[9px] font-mono text-slate-500">
+                    <span>0.5 Paso suave</span>
+                    <span>1.2 Equilibrado</span>
+                    <span>2.4 Apoyo firme</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Section 4: Estado FDM, cotas finales y exportación */}
           <div className="p-4 space-y-3">
             {fdmReport && (
@@ -495,6 +601,15 @@ export const CanDispenserPanel: React.FC<CanDispenserPanelProps> = ({
                     Ø Boca sup:{' '}
                     <span className="text-sky-300">{fdmReport.effectiveTopPinchDiameterMm} mm</span>
                   </div>
+                  {fdmReport.midSupportEnabled && (
+                    <div className="col-span-2 pt-0.5 text-emerald-300">
+                      Apoyo medio ({fdmReport.effectiveMidTabCount} pestañas):{' '}
+                      <span className="text-white">
+                        Y = {fdmReport.effectiveMidSupportHeightMm} mm
+                      </span>{' '}
+                      · Ø {fdmReport.effectiveMidPinchDiameterMm} mm
+                    </div>
+                  )}
                 </div>
 
                 {fdmReport.warnings.length > 0 ? (

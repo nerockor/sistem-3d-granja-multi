@@ -304,6 +304,12 @@ export interface CanDispenserConfig {
   topRetentionMm: number;
   /** Length of flexible compliant spring beam for bottom tabs (mm) */
   bottomTabLengthMm: number;
+  /** Mid-level compliant load-sharing tabs to support the upper can independently */
+  midSupportEnabled: boolean;
+  /** Height from dispenser base (Y = 0) to the mid-level upper-can support seat (mm) */
+  midSupportHeightMm: number;
+  /** Radial inward interference of mid-level load-bearing tabs (mm) */
+  midRetentionMm: number;
   /** Phase 2 extension hook: external surface customization (kept modular for future tabs) */
   decorMode: 'smooth';
 }
@@ -315,6 +321,12 @@ export interface CanDispenserFdmReport {
   effectiveWallThicknessMm: number;
   effectiveBottomPinchDiameterMm: number;
   effectiveTopPinchDiameterMm: number;
+  midSupportEnabled: boolean;
+  effectiveMidTabCount: number;
+  effectiveMidSupportHeightMm: number;
+  effectiveMidPinchDiameterMm: number;
+  midSupportMinHeightMm: number;
+  midSupportMaxHeightMm: number;
   maxOverhangDeg: number;
   fitsPrinterHeight: boolean;
   warnings: string[];
@@ -324,6 +336,8 @@ export interface CanDispenserBarrelSpec {
   outerRadiusMm: number;
   barrelStartYMm: number;
   barrelEndYMm: number;
+  midZoneStartYMm?: number;
+  midZoneEndYMm?: number;
 }
 
 export interface CanDispenserBuildResult {

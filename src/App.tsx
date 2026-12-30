@@ -254,6 +254,9 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
     bottomRetentionMm: 1.2,
     topRetentionMm: 0.8,
     bottomTabLengthMm: 36,
+    midSupportEnabled: true,
+    midSupportHeightMm: 133,
+    midRetentionMm: 1.2,
     decorMode: 'smooth',
   });
   const [canFdmReport, setCanFdmReport] = useState<CanDispenserFdmReport | null>(null);
