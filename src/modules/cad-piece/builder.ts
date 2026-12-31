@@ -8,7 +8,7 @@ import {
   SUBTRACTION,
 } from 'three-bvh-csg';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Vec3Mm } from '../types/studio';
+import { Vec3Mm } from '../../types/studio';
 
 export interface EvaluatedPartResult {
   geometry: THREE.BufferGeometry;

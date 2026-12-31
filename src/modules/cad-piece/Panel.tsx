@@ -11,8 +11,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { AIModelId, PromptPreset, Vec3Mm } from '../types/studio';
-import { PROMPT_PRESETS } from '../constants/studioData';
+import { AIModelId, PromptPreset, Vec3Mm } from '../../types/studio';
+import { PROMPT_PRESETS } from '../../constants/studioData';
 
 interface LeftGeneratorPanelProps {
   prompt: string;

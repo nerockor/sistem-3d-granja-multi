@@ -4,7 +4,7 @@ import {
   CanDispenserBuildResult,
   CanDispenserConfig,
   CanDispenserFdmReport,
-} from '../types/studio';
+} from './types';
 
 interface VerticalStation {
   y: number;

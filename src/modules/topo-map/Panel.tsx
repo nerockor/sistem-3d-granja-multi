@@ -12,7 +12,7 @@ import {
   Search,
   Sliders,
 } from 'lucide-react';
-import { CountrySummary, TopoConfig, Vec3Mm } from '../types/studio';
+import { CountrySummary, TopoConfig, Vec3Mm } from '../../types/studio';
 
 interface TopoGeneratorPanelProps {
   countries: CountrySummary[];

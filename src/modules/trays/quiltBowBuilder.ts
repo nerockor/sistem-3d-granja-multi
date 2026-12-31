@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TrayConfig } from '../types/studio';
+import { TrayConfig } from './types';
 
 export interface QuiltAnchorPerimeterPt {
   x: number;

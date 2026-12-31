@@ -8,13 +8,13 @@ import {
   TrayPattern,
   TrayRimProfile,
   TrayShape,
-} from '../types/studio';
+} from './types';
 import {
   buildEmbeddedReliefTextGeometries,
   computeAutoSizedDimensionsForText,
-} from './trayTextBuilder';
-import { buildParametricLidGeometry } from './trayLidBuilder';
-import { buildQuiltBowGeometries } from './trayQuiltBowBuilder';
+} from './textBuilder';
+import { buildParametricLidGeometry } from './lidBuilder';
+import { buildQuiltBowGeometries } from './quiltBowBuilder';
 
 interface PerimeterPoint {
   x: number;

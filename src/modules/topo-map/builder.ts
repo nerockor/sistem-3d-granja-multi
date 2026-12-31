@@ -4,7 +4,7 @@ import {
   GeoFeature,
   TopoBuildResult,
   TopoConfig,
-} from '../types/studio';
+} from './types';
 
 interface Ring2D {
   points: Array<[number, number]>;

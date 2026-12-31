@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Code2, Columns2, Cpu, CupSoda, Download, History, LogOut, Mountain } from 'lucide-react';
+import { Code2, Download, History, LogOut } from 'lucide-react';
 import {
   AIModelId,
   CanDispenserBarrelSpec,
@@ -25,19 +25,24 @@ import {
   PRINTER_PROFILES,
   PROMPT_PRESETS,
 } from './constants/studioData';
-import { evaluatePartCode } from './utils/csgSandbox';
 import {
   calculatePreSlicerMetrics,
   computeCloneGridLayout,
 } from './utils/preSlicer';
 import { exportBinarySTL } from './utils/stlExporter';
-import { buildTopographicCountryMesh } from './utils/topoBuilder';
-import { buildParametricTray } from './utils/trayBuilder';
-import { buildCanDispenserMesh } from './utils/canDispenserBuilder';
-import { LeftGeneratorPanel } from './components/LeftGeneratorPanel';
-import { TopoGeneratorPanel } from './components/TopoGeneratorPanel';
-import { TrayGeneratorPanel } from './components/TrayGeneratorPanel';
-import { CanDispenserPanel } from './components/CanDispenserPanel';
+// Isolated Piece Modules (registered in src/modules/registry.ts)
+import { STUDIO_PIECE_MODULES } from './modules/registry';
+import { evaluatePartCode } from './modules/cad-piece/builder';
+import { LeftGeneratorPanel } from './modules/cad-piece/Panel';
+import { buildTopographicCountryMesh } from './modules/topo-map/builder';
+import { DEFAULT_TOPO_CONFIG } from './modules/topo-map/defaults';
+import { TopoGeneratorPanel } from './modules/topo-map/Panel';
+import { buildParametricTray } from './modules/trays/builder';
+import { DEFAULT_TRAY_CONFIG } from './modules/trays/defaults';
+import { TrayGeneratorPanel } from './modules/trays/Panel';
+import { buildCanDispenserMesh } from './modules/can-dispenser/builder';
+import { DEFAULT_CAN_DISPENSER_CONFIG } from './modules/can-dispenser/defaults';
+import { CanDispenserPanel } from './modules/can-dispenser/Panel';
 import { Viewport3D } from './components/Viewport3D';
 import { RightPreSlicerPanel } from './components/RightPreSlicerPanel';
 import { CodeHistoryDrawer } from './components/CodeHistoryDrawer';
@@ -153,15 +158,7 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
   // Topographic 3D Map Generator state
   const [countries, setCountries] = useState<CountrySummary[]>([]);
   const [countriesLoading, setCountriesLoading] = useState(true);
-  const [topoConfig, setTopoConfig] = useState<TopoConfig>({
-    countryId: '',
-    countryName: 'Venezuela',
-    maxSizeMm: 220,
-    verticalExaggeration: 6,
-    baseThicknessMm: 12,
-    gridResolution: 304,
-    ledChannelEnabled: true,
-  });
+  const [topoConfig, setTopoConfig] = useState<TopoConfig>(DEFAULT_TOPO_CONFIG);
   const [isBuildingTopo, setIsBuildingTopo] = useState(false);
   const [topoBuildStage, setTopoBuildStage] = useState('');
   const [topoBuildError, setTopoBuildError] = useState<string | null>(null);
@@ -173,92 +170,16 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
   } | null>(null);
 
   // Parametric Tray & Organizers state
-  const [trayConfig, setTrayConfig] = useState<TrayConfig>({
-    shape: 'capsule',
-    widthMm: 185,
-    lengthMm: 95,
-    heightMm: 28,
-    wallThicknessMm: 4.5,
-    bottomThicknessMm: 4.5,
-    rimProfile: 'rounded',
-    rimRoundness: 0.9,
-    pattern: 'pleated',
-    patternDepthMm: 1.1,
-    patternDensity: 32,
-    pillarTiltDeg: 0,
-    meltSpreadMm: 13,
-    meltHeightRatio: 0.8,
-    meltSeedDeg: 18,
-    puffyCloudDepthMm: 8.5,
-    quiltStyle: 'diamond',
-    quiltAccent: 'front-bow',
-    textSides: {
-      front: { enabled: true, text: 'SOPHIA' },
-      back: { enabled: false, text: '' },
-      left: { enabled: false, text: '' },
-      right: { enabled: false, text: '' },
-    },
-    textDepthMm: 3.0,
-    textBevelStyle: 'rounded',
-    textBevelMm: 0.65,
-    textLetterSpacingMm: -0.6,
-    textScaleX: 0.95,
-    textAutoResizeEnabled: true,
-    interior: 'concave',
-    divisionStyle: 'grid',
-    divisionsX: 2,
-    divisionsZ: 1,
-    gridSplitX: 0.5,
-    gridSplitZ: 0.5,
-    grid2x2Layout: 'cross',
-    centerCircleDiameterMm: 50,
-    radialSpokeCount: 3,
-    radialRotationDeg: 0,
-    dividerThicknessMm: 2.2,
-    variableHeightEnabled: false,
-    rimCurveStyle: 'ergonomic',
-    rimAmplitudeMm: 14,
-    rimWaveCount: 3,
-    rimPhaseDeg: 0,
-    modularStandEnabled: false,
-    dovetailToleranceMm: 0.2,
-    phoneTowerHeightMm: 108,
-    phoneTiltDeg: 62,
-    watchTowerHeightMm: 54,
-    lidEnabled: false,
-    lidStyle: 'knob',
-    lidPlacement: 'bed',
-    lidThicknessMm: 3.2,
-    lidToleranceMm: 0.3,
-    lidLipHeightMm: 3.8,
-    lidKnobStyle: 'round',
-    lidKnobDiameterMm: 22,
-    lidKnobHeightMm: 18,
-    lidSlotLengthMm: 92,
-    lidSlotWidthMm: 20,
-  });
+  const [trayConfig, setTrayConfig] = useState<TrayConfig>(DEFAULT_TRAY_CONFIG);
   const [trayCompartments, setTrayCompartments] = useState(2);
   const [trayFdmReport, setTrayFdmReport] = useState<TrayFdmReport | null>(null);
   const [hasSeparateTrayParts, setHasSeparateTrayParts] = useState(false);
   const [hasSeparateLid, setHasSeparateLid] = useState(false);
 
   // 2-Can Push-Through Dispenser state (Phase 1 Mechanics)
-  const [canDispenserConfig, setCanDispenserConfig] = useState<CanDispenserConfig>({
-    presetId: 'std-355',
-    canDiameterMm: 66.0,
-    canHeightMm: 122.0,
-    clearanceMm: 1.0,
-    wallThicknessMm: 3.0,
-    topExposeMm: 18,
-    tabCount: 6,
-    bottomRetentionMm: 1.2,
-    topRetentionMm: 0.8,
-    bottomTabLengthMm: 36,
-    midSupportEnabled: true,
-    midSupportHeightMm: 133,
-    midRetentionMm: 1.2,
-    decorMode: 'smooth',
-  });
+  const [canDispenserConfig, setCanDispenserConfig] = useState<CanDispenserConfig>(
+    DEFAULT_CAN_DISPENSER_CONFIG
+  );
   const [canFdmReport, setCanFdmReport] = useState<CanDispenserFdmReport | null>(null);
   const [canBarrelSpec, setCanBarrelSpec] = useState<CanDispenserBarrelSpec | null>(null);
   const separateTrayPartsRef = useRef<{
@@ -927,54 +848,26 @@ function StudioWorkspace({ currentUser, onLogout }: StudioWorkspaceProps) {
         <aside className="w-full lg:w-[364px] shrink-0 h-full bg-[#13171F] border-r border-[#262D3B] flex flex-col min-h-0">
           <div className="p-2.5 border-b border-[#262D3B] bg-[#0F131A] shrink-0">
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#090B0E] border border-[#242B38]">
-              <button
-                type="button"
-                onClick={() => handleSwitchStudioMode('cad')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  studioMode === 'cad'
-                    ? 'bg-[#1E2532] text-amber-400 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Cpu className="w-3.5 h-3.5 shrink-0" />
-                Pieza CAD
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchStudioMode('topo')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  studioMode === 'topo'
-                    ? 'bg-[#1E2532] text-amber-400 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Mountain className="w-3.5 h-3.5 shrink-0" />
-                Mapa 3D
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchStudioMode('tray')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  studioMode === 'tray'
-                    ? 'bg-[#1E2532] text-amber-400 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Columns2 className="w-3.5 h-3.5 shrink-0" />
-                Bandejas
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchStudioMode('can-dispenser')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  studioMode === 'can-dispenser'
-                    ? 'bg-[#1E2532] text-amber-400 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <CupSoda className="w-3.5 h-3.5 shrink-0" />
-                2 Latas
-              </button>
+              {STUDIO_PIECE_MODULES.map((mod) => {
+                const Icon = mod.icon;
+                const active = studioMode === mod.id;
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    onClick={() => handleSwitchStudioMode(mod.id)}
+                    title={mod.title}
+                    className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#1E2532] text-amber-400 font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    {mod.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

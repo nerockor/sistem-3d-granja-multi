@@ -35,7 +35,7 @@ import {
   TrayShape,
   TrayTextBevelStyle,
   TrayTextSideId,
-} from '../types/studio';
+} from './types';
 
 const TEXT_SIDE_OPTIONS: Array<{ id: TrayTextSideId; label: string; short: string }> = [
   { id: 'front', label: 'Frente (+Z)', short: 'Frente' },

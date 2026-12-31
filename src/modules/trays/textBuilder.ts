@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Font } from 'three/examples/jsm/loaders/FontLoader.js';
-import { HEAVY_ROUNDED_FONT_DATA } from '../constants/heavyRoundedFont';
-import { TrayConfig, TrayTextSideId } from '../types/studio';
+import { HEAVY_ROUNDED_FONT_DATA } from '../../constants/heavyRoundedFont';
+import { TrayConfig, TrayTextSideId } from './types';
 
 interface FontGlyphEntry {
   ha: number;

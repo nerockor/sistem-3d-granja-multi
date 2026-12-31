@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import earcut from 'earcut';
-import { TrayConfig } from '../types/studio';
+import { TrayConfig } from './types';
 
 export interface LidPerimeterPt {
   x: number;

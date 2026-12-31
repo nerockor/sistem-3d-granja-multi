@@ -12,7 +12,7 @@ import {
   CanDispenserConfig,
   CanDispenserFdmReport,
   CanPresetId,
-} from '../types/studio';
+} from './types';
 
 interface CanDispenserPanelProps {
   config: CanDispenserConfig;
