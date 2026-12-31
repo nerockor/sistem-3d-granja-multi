@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -9,15 +9,28 @@ import {
   Heart,
   Layers,
   LayoutGrid,
+  Lock,
   Moon,
+  Package,
   PanelTop,
   PawPrint,
   Puzzle,
   RectangleHorizontal,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
+  Unlock,
   Waves,
 } from 'lucide-react';
+import {
+  applyKitPieceWithDNA,
+  captureKitAestheticDNA,
+  computeKitScaledDensity,
+  TRAY_KIT_PIECES,
+  TrayKitAestheticDNA,
+  TrayKitPieceId,
+  TrayKitSilhouette,
+} from './kitPresets';
 import {
   TrayConfig,
   TrayDivisionStyle,
@@ -533,6 +546,62 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
   onExportStandSTL,
   onExportLidSTL,
 }) => {
+  const [kitDNA, setKitDNA] = useState<TrayKitAestheticDNA | null>(null);
+  const [kitSilhouette, setKitSilhouette] = useState<TrayKitSilhouette>('rounded');
+  const [kitProportionalScale, setKitProportionalScale] = useState<boolean>(true);
+  const [activeKitPieceId, setActiveKitPieceId] = useState<TrayKitPieceId | null>(null);
+
+  const handleToggleKitMode = () => {
+    if (kitDNA) {
+      setKitDNA(null);
+      setActiveKitPieceId(null);
+    } else {
+      const captured = captureKitAestheticDNA(config);
+      setKitDNA(captured);
+      if (captured.pattern === 'text') {
+        setKitSilhouette('prism');
+      }
+      setActiveKitPieceId(null);
+    }
+  };
+
+  const handleRefreshKitDNA = () => {
+    const captured = captureKitAestheticDNA(config);
+    setKitDNA(captured);
+    if (captured.pattern === 'text') {
+      setKitSilhouette('prism');
+    }
+  };
+
+  const handleSelectKitPiece = (
+    pieceId: TrayKitPieceId,
+    silhouetteOverride?: TrayKitSilhouette,
+    proportionalOverride?: boolean
+  ) => {
+    const dna = kitDNA ?? captureKitAestheticDNA(config);
+    if (!kitDNA) setKitDNA(dna);
+    const piece = TRAY_KIT_PIECES.find((p) => p.id === pieceId);
+    if (!piece) return;
+    const effSilhouette = silhouetteOverride ?? kitSilhouette;
+    const effProp = proportionalOverride ?? kitProportionalScale;
+    setActiveKitPieceId(pieceId);
+    onChangeConfig(applyKitPieceWithDNA(config, dna, piece, effSilhouette, effProp));
+  };
+
+  const handleChangeKitSilhouette = (nextSil: TrayKitSilhouette) => {
+    setKitSilhouette(nextSil);
+    if (kitDNA && activeKitPieceId) {
+      handleSelectKitPiece(activeKitPieceId, nextSil, kitProportionalScale);
+    }
+  };
+
+  const handleToggleKitProportional = (checked: boolean) => {
+    setKitProportionalScale(checked);
+    if (kitDNA && activeKitPieceId) {
+      handleSelectKitPiece(activeKitPieceId, kitSilhouette, checked);
+    }
+  };
+
   const update = <K extends keyof TrayConfig>(key: K, value: TrayConfig[K]) => {
     if (key === 'widthMm' && config.shape === 'circular') {
       onChangeConfig({
@@ -544,6 +613,7 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
     }
     if (key === 'shape') {
       const nextShape = value as TrayShape;
+      const nextLen = nextShape === 'circular' ? config.widthMm : config.lengthMm;
       const nextPattern: TrayPattern =
         nextShape !== 'rectangular' && config.pattern === 'text'
           ? nextShape === 'cloud'
@@ -552,11 +622,17 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
             ? 'pillars'
             : 'pleated'
           : config.pattern;
+      const nextDensity =
+        kitDNA && nextPattern === kitDNA.pattern
+          ? computeKitScaledDensity(kitDNA, nextShape, config.widthMm, nextLen, kitProportionalScale)
+          : config.patternDensity;
+      setActiveKitPieceId(null);
       onChangeConfig({
         ...config,
         shape: nextShape,
         pattern: nextPattern,
-        lengthMm: nextShape === 'circular' ? config.widthMm : config.lengthMm,
+        patternDensity: nextDensity,
+        lengthMm: nextLen,
       });
       return;
     }
@@ -936,12 +1012,12 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
               <input
                 type="number"
                 min={14}
-                max={120}
+                max={130}
                 step={1}
                 value={config.heightMm}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (!Number.isNaN(v)) update('heightMm', Math.max(14, Math.min(120, v)));
+                  if (!Number.isNaN(v)) update('heightMm', Math.max(14, Math.min(130, v)));
                 }}
                 className="w-16 text-right font-mono text-xs tabular-nums bg-[#0E1117] border border-[#262D3B] rounded px-1.5 py-0.5 text-slate-100 focus:outline-none focus:border-amber-500"
               />
@@ -951,7 +1027,7 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
           <input
             type="range"
             min={14}
-            max={120}
+            max={130}
             step={1}
             value={config.heightMm}
             onChange={(e) => update('heightMm', parseFloat(e.target.value))}
@@ -2428,6 +2504,165 @@ export const TrayGeneratorPanel: React.FC<TrayGeneratorPanelProps> = ({
               </div>
               <div className="text-[10px] text-slate-400 text-center">
                 Solo Tapa siempre se exporta plana en Y=0 (0% soportes · ideal 2 colores)
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 7 (Final Abajo): Kit / Colección — Aplicar misma estética exterior a múltiples piezas */}
+      <div className="p-4 border-b border-[#262D3B] space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <Package className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white leading-snug">
+                Kit / Colección (Mismo estilo exterior)
+              </div>
+              <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                Bloquea textura, biselado y borde actual para crear el set completo sin desconfigurar nada
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleKitMode}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+              kitDNA
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                : 'bg-[#0E1117] border-[#2D3648] text-slate-300 hover:border-amber-500/60 hover:text-amber-300'
+            }`}
+          >
+            {kitDNA ? (
+              <>
+                <Lock className="w-3 h-3 shrink-0" />
+                Activo
+              </>
+            ) : (
+              <>
+                <Unlock className="w-3 h-3 shrink-0" />
+                Activar Kit
+              </>
+            )}
+          </button>
+        </div>
+
+        {kitDNA && (
+          <div className="p-3 rounded-lg bg-[#0E1117] border border-emerald-500/30 space-y-3">
+            {/* Resumen del ADN Estético bloqueado */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202736]">
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide">
+                  ADN Estético Bloqueado
+                </div>
+                <div className="text-[11px] text-slate-200 truncate">
+                  {PATTERN_OPTIONS.find((p) => p.id === kitDNA.pattern)?.label ?? kitDNA.pattern} ·{' '}
+                  <span className="font-mono text-amber-300">{kitDNA.pitchMm} mm/motivo</span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-400">
+                  Borde: {RIM_PROFILE_OPTIONS.find((r) => r.id === kitDNA.rimProfile)?.label} · Pared{' '}
+                  {kitDNA.wallThicknessMm.toFixed(1)} mm
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRefreshKitDNA}
+                title="Capturar tus ajustes estéticos actuales como nuevo ADN del Kit"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#18202E] hover:bg-[#222D40] border border-[#2C3649] text-[10px] font-medium text-amber-300 transition-colors cursor-pointer shrink-0"
+              >
+                <RefreshCw className="w-3 h-3 shrink-0" />
+                Capturar
+              </button>
+            </div>
+
+            {/* Silueta del Kit: Cilíndrico / Orgánico vs Prisma Elevado */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-slate-300 font-medium">Geometría de piezas del kit</span>
+                {kitDNA.pattern === 'text' && (
+                  <span className="font-mono text-amber-300">Auto-Prisma (Texto 3D)</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={kitDNA.pattern === 'text'}
+                  onClick={() => handleChangeKitSilhouette('rounded')}
+                  className={`py-1.5 px-2 rounded border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    kitSilhouette === 'rounded' && kitDNA.pattern !== 'text'
+                      ? 'bg-[#1D2432] border-amber-500/70 text-amber-400 font-semibold'
+                      : 'bg-[#121620] border-[#242B38] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  Cilíndrico / Orgánico
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeKitSilhouette('prism')}
+                  className={`py-1.5 px-2 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                    kitSilhouette === 'prism' || kitDNA.pattern === 'text'
+                      ? 'bg-[#1D2432] border-amber-500/70 text-amber-400 font-semibold'
+                      : 'bg-[#121620] border-[#242B38] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  Prisma Elevado
+                </button>
+              </div>
+              {kitDNA.pattern === 'text' && (
+                <p className="text-[10px] text-amber-200/80 leading-snug">
+                  Con Letras 3D se usa Prisma Elevado automáticamente para caras planas imprimibles (0% soportes).
+                </p>
+              )}
+            </div>
+
+            {/* Escala proporcional por perímetro */}
+            <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+              <span>Escala proporcional por perímetro</span>
+              <input
+                type="checkbox"
+                checked={kitProportionalScale}
+                onChange={(e) => handleToggleKitProportional(e.target.checked)}
+                className="accent-amber-500 w-3.5 h-3.5 cursor-pointer"
+              />
+            </label>
+
+            {/* Selector de las 6 piezas del Kit */}
+            <div className="space-y-1.5">
+              <span className="block text-[10px] font-medium text-slate-400">
+                Elige la pieza del set (aplica tu ADN estético en 1 clic):
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {TRAY_KIT_PIECES.map((piece) => {
+                  const isSelected = activeKitPieceId === piece.id;
+                  return (
+                    <button
+                      key={piece.id}
+                      type="button"
+                      onClick={() => handleSelectKitPiece(piece.id)}
+                      className={`px-2.5 py-2 rounded-md border text-left transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#1D2432] border-emerald-500/75 text-white'
+                          : 'bg-[#121620] border-[#242B38] text-slate-300 hover:border-amber-500/60'
+                      }`}
+                    >
+                      <div
+                        className={`text-[11px] font-semibold leading-tight ${
+                          isSelected ? 'text-emerald-300' : 'text-slate-200'
+                        }`}
+                      >
+                        {piece.label}
+                      </div>
+                      <div className="text-[9px] font-mono text-slate-400 mt-0.5 flex items-center justify-between gap-1">
+                        <span>{piece.subtitle}</span>
+                        {piece.lidEnabled && (
+                          <span className="text-amber-400">
+                            {piece.lidStyle === 'slot' ? '· Abertura' : '· Tapa'}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

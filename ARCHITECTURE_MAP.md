@@ -47,6 +47,7 @@
   - `src/modules/trays/lidBuilder.ts` → Sistema independiente de **Tapas** (`knob`: redondo/cilindro/barra, `slot`: abertura pañuelos/papeles con bisel 45°, `plain`: lisa; vista `bed` / `fitted` y exportación separada).
   - `src/modules/trays/textBuilder.ts` → **Letras en Relieve 3D** incrustadas (tipografía gruesa `src/constants/heavyRoundedFont.ts`, 4 lados independientes, auto-redimensionado).
   - `src/modules/trays/quiltBowBuilder.ts` → **Botones y Moños 3D** para el patrón `quilted` (`buttons`, `front-bow`, `grid-bows`).
+  - `src/modules/trays/kitPresets.ts` → **Modo Kit / Colección** (bloqueo de ADN estético exterior + escala proporcional `mm/motivo` por perímetro + selector de 6 piezas en silueta **Cilíndrica/Orgánica** o **Prisma Elevado**).
 
 ### B. Soporte Dispensador de 2 Latas (`src/modules/can-dispenser/`)
 - **Tipos y parámetros:** `src/modules/can-dispenser/types.ts` (`CanDispenserConfig`, `CanPresetId`, `CanDispenserFdmReport`, `CanDispenserBarrelSpec`)

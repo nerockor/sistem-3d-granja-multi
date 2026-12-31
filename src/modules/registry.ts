@@ -80,6 +80,7 @@ export const STUDIO_PIECE_MODULES: PieceModuleDescriptor[] = [
       lids: 'src/modules/trays/lidBuilder.ts',
       reliefText: 'src/modules/trays/textBuilder.ts',
       quiltBows: 'src/modules/trays/quiltBowBuilder.ts',
+      kitPresets: 'src/modules/trays/kitPresets.ts',
     },
   },
   {

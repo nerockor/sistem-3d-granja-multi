@@ -1498,11 +1498,11 @@ function resolveFdmSafeTrayParams(
     warnings.push(`Pared ajustada a ${wallT.toFixed(1)} mm (mín. 4 perímetros FDM).`);
   }
 
-  // 2. Functional height stability limit relative to footprint (avoids slender warping / unusable wells)
+  // 2. Functional height stability limit relative to footprint (supports tall brush holders up to 1.35x base)
   const effLengthMm = config.shape === 'circular' ? config.widthMm : config.lengthMm;
   const minFootprintMm = Math.min(config.widthMm, effLengthMm);
-  const maxSafeHeightMm = Math.min(120, Math.max(48, Math.round(minFootprintMm * 1.15)));
-  let baseHeight = Math.max(14, Math.min(120, config.heightMm));
+  const maxSafeHeightMm = Math.min(130, Math.max(54, Math.round(minFootprintMm * 1.35)));
+  let baseHeight = Math.max(14, Math.min(130, config.heightMm));
   if (baseHeight > maxSafeHeightMm) {
     baseHeight = maxSafeHeightMm;
     warnings.push(
